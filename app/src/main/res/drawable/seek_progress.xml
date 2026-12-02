@@ -1,16 +1,16 @@
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:id="@android:id/background" android:gravity="center_vertical">
         <shape>
-            <size android:height="2.5dp" />
-            <solid android:color="#4DFFFFFF" />
+            <size android:height="3dp" />
+            <solid android:color="#47FFFFFF" />
             <corners android:radius="2dp" />
         </shape>
     </item>
     <item android:id="@android:id/progress" android:gravity="center_vertical">
         <clip>
             <shape>
-                <size android:height="2.5dp" />
-                <solid android:color="#FFFFFFFF" />
+                <size android:height="3dp" />
+                <solid android:color="#398BFF" />
                 <corners android:radius="2dp" />
             </shape>
         </clip>

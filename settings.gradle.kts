@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Suii Player"
+rootProject.name = "Nexa Player"
 
 include(":app")

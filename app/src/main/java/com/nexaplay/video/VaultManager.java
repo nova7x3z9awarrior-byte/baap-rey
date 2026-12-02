@@ -16,6 +16,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.RandomAccessFile;
+import java.nio.channels.FileChannel;
 import java.security.Key;
 import java.security.KeyStore;
 import java.security.MessageDigest;
@@ -23,9 +24,9 @@ import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 import javax.crypto.Cipher;
 import javax.crypto.CipherInputStream;
-import javax.crypto.CipherOutputStream;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import javax.crypto.SecretKeyFactory;
@@ -36,8 +37,10 @@ import javax.crypto.spec.SecretKeySpec;
 
 public class VaultManager {
     private static final String PREF = "nexa_vault_prefs", KEY_ALIAS = "NexaPlayVaultAESGCMv2";
-    private static final byte[] MAGIC_V4 = new byte[]{'N','X','V','4'}, MAGIC_V3 = new byte[]{'N','X','V','3'};
-    private static final int HEADER_ENC_BYTES = 2097152;
+    private static final byte[] MAGIC_V4 = new byte[]{'N', 'X', 'V', '4'};
+    private static final byte[] MAGIC_V3 = new byte[]{'N', 'X', 'V', '3'};
+    private static final byte[] MAGIC_H2 = new byte[]{'N', 'X', 'H', '2'};
+    private static final int HEADER_ENC_BYTES = 65536; // 64 KB instant lock/unlock
     private final Context context;
     private final SharedPreferences prefs;
 
@@ -51,7 +54,8 @@ public class VaultManager {
     public void setPin(String pin) {
         byte[] salt = new byte[16];
         new SecureRandom().nextBytes(salt);
-        prefs.edit().putString("pin_salt", Base64.encodeToString(salt, Base64.NO_WRAP)).putString("pin_hash", hashPin(pin, salt)).apply();
+        prefs.edit().putString("pin_salt", Base64.encodeToString(salt, Base64.NO_WRAP))
+                .putString("pin_hash", hashPin(pin, salt)).apply();
         getOrCreateGcmKey();
     }
 
@@ -59,7 +63,9 @@ public class VaultManager {
         String s = prefs.getString("pin_salt", null);
         if (s != null) {
             try {
-                return MessageDigest.isEqual(prefs.getString("pin_hash", "").getBytes("UTF-8"), hashPin(pin, Base64.decode(s, Base64.NO_WRAP)).getBytes("UTF-8"));
+                return MessageDigest.isEqual(
+                        prefs.getString("pin_hash", "").getBytes("UTF-8"),
+                        hashPin(pin, Base64.decode(s, Base64.NO_WRAP)).getBytes("UTF-8"));
             } catch (Exception ignored) { return false; }
         }
         boolean leg = prefs.getString("pin_hash", "").equals(sha256(pin));
@@ -93,7 +99,10 @@ public class VaultManager {
             if (k instanceof SecretKey) return (SecretKey) k;
             KeyGenerator kg = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
             kg.init(new KeyGenParameterSpec.Builder(KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
-                    .setKeySize(256).setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build());
+                    .setKeySize(256)
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .build());
             return kg.generateKey();
         } catch (Exception e) { throw new IllegalStateException(e); }
     }
@@ -143,10 +152,15 @@ public class VaultManager {
                         c.init(Cipher.ENCRYPT_MODE, getOrCreateGcmKey());
                         byte[] iv = c.getIV(), enc = c.doFinal(plain);
                         try (DataOutputStream dos = new DataOutputStream(new FileOutputStream(new File(getVaultDir(), vName + ".hdr")))) {
-                            dos.write(MAGIC_V4); dos.writeInt(hdrLen); dos.writeByte(iv.length); dos.write(iv); dos.writeInt(enc.length); dos.write(enc);
+                            dos.write(MAGIC_V4);
+                            dos.writeInt(hdrLen);
+                            dos.writeByte(iv.length);
+                            dos.write(iv);
+                            dos.writeInt(enc.length);
+                            dos.write(enc);
                         }
                         byte[] noise = new byte[hdrLen];
-                        new SecureRandom().nextBytes(noise);
+                        ThreadLocalRandom.current().nextBytes(noise);
                         raf.seek(0);
                         raf.write(noise);
                     }
@@ -156,33 +170,66 @@ public class VaultManager {
                 } catch (Exception e) { dst.renameTo(src); }
             }
         }
-        return encryptFastCtr(item, src, true);
+        return encryptFastHeaderContainer(item, src, true);
     }
 
     public boolean encryptImportedFile(VideoItem item, File srcCopy) {
-        return encryptFastCtr(item, srcCopy, false);
+        return encryptFastHeaderContainer(item, srcCopy, false);
     }
 
-    private boolean encryptFastCtr(VideoItem item, File src, boolean deleteSrc) {
+    private boolean encryptFastHeaderContainer(VideoItem item, File src, boolean deleteSrc) {
         if (src == null || !src.isFile()) return false;
         String encName = "v_" + UUID.randomUUID().toString().replace("-", "") + ".nexa";
         File dst = new File(getVaultDir(), encName);
-        try (FileInputStream fis = new FileInputStream(src); FileOutputStream fos = new FileOutputStream(dst)) {
-            byte[] iv = new byte[16];
-            new SecureRandom().nextBytes(iv);
-            fos.write(new byte[]{'N','X','C','1'});
-            fos.write(iv);
-            Cipher c = Cipher.getInstance("AES/CTR/NoPadding");
-            c.init(Cipher.ENCRYPT_MODE, getFastMasterKey(), new IvParameterSpec(iv));
-            try (CipherOutputStream cos = new CipherOutputStream(fos, c)) {
-                byte[] buf = new byte[262144];
-                int n;
-                while ((n = fis.read(buf)) != -1) cos.write(buf, 0, n);
+        try {
+            long totalLen = src.length();
+            int hdrLen = (int) Math.min(totalLen, HEADER_ENC_BYTES);
+            byte[] plainHdr = new byte[hdrLen];
+            try (FileInputStream fis = new FileInputStream(src)) {
+                int read = 0;
+                while (read < hdrLen) {
+                    int n = fis.read(plainHdr, read, hdrLen - read);
+                    if (n < 0) break;
+                    read += n;
+                }
+                hdrLen = read;
+            }
+            Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+            c.init(Cipher.ENCRYPT_MODE, getOrCreateGcmKey());
+            byte[] iv = c.getIV();
+            byte[] encHdr = c.doFinal(plainHdr, 0, hdrLen);
+
+            try (DataOutputStream dos = new DataOutputStream(new FileOutputStream(dst))) {
+                dos.write(MAGIC_H2);
+                dos.writeInt(hdrLen);
+                dos.writeByte(iv.length);
+                dos.write(iv);
+                dos.writeInt(encHdr.length);
+                dos.write(encHdr);
+                dos.flush();
+            }
+            if (totalLen > hdrLen) {
+                try (FileChannel inCh = new FileInputStream(src).getChannel();
+                     FileChannel outCh = new FileOutputStream(dst, true).getChannel()) {
+                    transferAll(inCh, hdrLen, totalLen - hdrLen, outCh);
+                }
             }
             saveMeta(item, encName);
             if (deleteSrc) src.delete();
             return true;
-        } catch (Exception e) { dst.delete(); return false; }
+        } catch (Exception e) {
+            dst.delete();
+            return false;
+        }
+    }
+
+    private static void transferAll(FileChannel src, long pos, long count, FileChannel dst) throws Exception {
+        long transferred = 0L;
+        while (transferred < count) {
+            long n = src.transferTo(pos + transferred, count - transferred, dst);
+            if (n <= 0) break;
+            transferred += n;
+        }
     }
 
     public File getPlayableFile(VideoItem item) {
@@ -197,12 +244,13 @@ public class VaultManager {
         File pub = new File(getPublicVaultDir(), item.vaultFileName);
         File hdr = new File(getVaultDir(), item.vaultFileName + ".hdr");
         if (pub.isFile() && hdr.isFile()) {
-            try (RandomAccessFile raf = new RandomAccessFile(pub, "rw"); DataInputStream dis = new DataInputStream(new FileInputStream(hdr))) {
+            try (RandomAccessFile raf = new RandomAccessFile(pub, "rw");
+                 DataInputStream dis = new DataInputStream(new FileInputStream(hdr))) {
                 byte[] m = new byte[4];
                 dis.readFully(m);
                 int hdrLen = dis.readInt();
                 byte[] noise = new byte[hdrLen];
-                new SecureRandom().nextBytes(noise);
+                ThreadLocalRandom.current().nextBytes(noise);
                 raf.seek(0);
                 raf.write(noise);
             } catch (Exception ignored) {}
@@ -210,7 +258,8 @@ public class VaultManager {
     }
 
     private boolean restoreHeaderInPlace(File pub, File hdr) {
-        try (DataInputStream dis = new DataInputStream(new FileInputStream(hdr)); RandomAccessFile raf = new RandomAccessFile(pub, "rw")) {
+        try (DataInputStream dis = new DataInputStream(new FileInputStream(hdr));
+             RandomAccessFile raf = new RandomAccessFile(pub, "rw")) {
             byte[] m = new byte[4];
             dis.readFully(m);
             if (!Arrays.equals(m, MAGIC_V4)) return false;
@@ -234,38 +283,75 @@ public class VaultManager {
         if (!src.isFile()) return null;
         String ext = item.title != null && item.title.contains(".") ? item.title.substring(item.title.lastIndexOf('.')) : ".mp4";
         File temp = new File(context.getCacheDir(), "vault_play_" + UUID.randomUUID() + ext);
-        try (FileInputStream fis = new FileInputStream(src); FileOutputStream fos = new FileOutputStream(temp)) {
+        if (!decryptContainerToFile(src, temp)) {
+            temp.delete();
+            return null;
+        }
+        return temp;
+    }
+
+    private boolean decryptContainerToFile(File src, File dst) {
+        try (FileInputStream fis = new FileInputStream(src)) {
             byte[] hdr = new byte[4];
-            if (fis.read(hdr) != 4) return null;
-            if (Arrays.equals(hdr, new byte[]{'N','X','C','1'})) {
+            if (fis.read(hdr) != 4) return false;
+            if (Arrays.equals(hdr, MAGIC_H2)) {
+                DataInputStream dis = new DataInputStream(fis);
+                int plainHdrLen = dis.readInt();
+                int ivLen = dis.readUnsignedByte();
+                byte[] iv = new byte[ivLen];
+                dis.readFully(iv);
+                int encLen = dis.readInt();
+                byte[] enc = new byte[encLen];
+                dis.readFully(enc);
+                long dataOffset = 4L + 4L + 1L + ivLen + 4L + encLen;
+                Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+                c.init(Cipher.DECRYPT_MODE, getOrCreateGcmKey(), new GCMParameterSpec(128, iv));
+                byte[] plainHdr = c.doFinal(enc);
+                try (FileOutputStream fos = new FileOutputStream(dst)) {
+                    fos.write(plainHdr, 0, Math.min(plainHdr.length, plainHdrLen));
+                }
+                long remaining = src.length() - dataOffset;
+                if (remaining > 0) {
+                    try (FileChannel inCh = new FileInputStream(src).getChannel();
+                         FileChannel outCh = new FileOutputStream(dst, true).getChannel()) {
+                        transferAll(inCh, dataOffset, remaining, outCh);
+                    }
+                }
+                return true;
+            } else if (Arrays.equals(hdr, new byte[]{'N', 'X', 'C', '1'})) {
                 byte[] iv = new byte[16];
-                if (fis.read(iv) != 16) return null;
+                if (fis.read(iv) != 16) return false;
                 Cipher c = Cipher.getInstance("AES/CTR/NoPadding");
                 c.init(Cipher.DECRYPT_MODE, getFastMasterKey(), new IvParameterSpec(iv));
-                try (CipherInputStream cis = new CipherInputStream(fis, c)) {
+                try (CipherInputStream cis = new CipherInputStream(fis, c);
+                     FileOutputStream fos = new FileOutputStream(dst)) {
                     byte[] buf = new byte[262144];
                     int n;
                     while ((n = cis.read(buf)) != -1) fos.write(buf, 0, n);
                 }
-                return temp;
+                return true;
             } else if (Arrays.equals(hdr, MAGIC_V3)) {
                 DataInputStream dis = new DataInputStream(fis);
                 SecretKey key = getOrCreateGcmKey();
-                while (dis.available() > 0) {
-                    int ivLen = dis.readUnsignedByte();
-                    byte[] iv = new byte[ivLen];
-                    dis.readFully(iv);
-                    int encLen = dis.readInt();
-                    byte[] enc = new byte[encLen];
-                    dis.readFully(enc);
-                    Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
-                    c.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, iv));
-                    fos.write(c.doFinal(enc));
+                try (FileOutputStream fos = new FileOutputStream(dst)) {
+                    while (dis.available() > 0) {
+                        int ivLen = dis.readUnsignedByte();
+                        byte[] iv = new byte[ivLen];
+                        dis.readFully(iv);
+                        int encLen = dis.readInt();
+                        byte[] enc = new byte[encLen];
+                        dis.readFully(enc);
+                        Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+                        c.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, iv));
+                        fos.write(c.doFinal(enc));
+                    }
                 }
-                return temp;
+                return true;
             }
-            return null;
-        } catch (Exception e) { temp.delete(); return null; }
+            return false;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     private File resolveRestoreDestination(VideoItem item) {
@@ -274,7 +360,7 @@ public class VaultManager {
             return makeUniqueDestination(target);
         }
         File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES);
-        File restoredDir = new File(dir, "SuiiPlayer");
+        File restoredDir = new File(dir, "NexaPlayer");
         if (!restoredDir.exists()) restoredDir.mkdirs();
         String safeTitle = item.title != null && !item.title.isEmpty() ? item.title : ("restored_" + System.currentTimeMillis() + ".mp4");
         return makeUniqueDestination(new File(restoredDir, safeTitle));
@@ -307,23 +393,32 @@ public class VaultManager {
                 MediaScannerConnection.scanFile(context, new String[]{dst.getAbsolutePath()}, null, null);
                 return true;
             }
-            return false;
-        }
-        File temp = decryptToTemp(item);
-        if (temp == null) return false;
-        try {
-            File dst = resolveRestoreDestination(item);
-            if (dst.getParentFile() != null) dst.getParentFile().mkdirs();
-            try (FileInputStream fis = new FileInputStream(temp); FileOutputStream fos = new FileOutputStream(dst)) {
-                byte[] buf = new byte[262144];
-                int n;
-                while ((n = fis.read(buf)) != -1) fos.write(buf, 0, n);
+            try (FileChannel inCh = new FileInputStream(pub).getChannel();
+                 FileChannel outCh = new FileOutputStream(dst).getChannel()) {
+                transferAll(inCh, 0L, pub.length(), outCh);
+                pub.delete();
+                hdr.delete();
+                removeMeta(item.vaultFileName);
+                MediaScannerConnection.scanFile(context, new String[]{dst.getAbsolutePath()}, null, null);
+                return true;
+            } catch (Exception e) {
+                dst.delete();
+                reLockIfNeeded(item);
+                return false;
             }
-            new File(getVaultDir(), item.vaultFileName).delete();
+        }
+        File src = new File(getVaultDir(), item.vaultFileName);
+        if (!src.isFile()) return false;
+        File dst = resolveRestoreDestination(item);
+        if (dst.getParentFile() != null) dst.getParentFile().mkdirs();
+        if (decryptContainerToFile(src, dst)) {
+            src.delete();
             removeMeta(item.vaultFileName);
             MediaScannerConnection.scanFile(context, new String[]{dst.getAbsolutePath()}, null, null);
             return true;
-        } catch (Exception e) { return false; } finally { temp.delete(); }
+        }
+        dst.delete();
+        return false;
     }
 
     public void deleteVaultItem(VideoItem item) {

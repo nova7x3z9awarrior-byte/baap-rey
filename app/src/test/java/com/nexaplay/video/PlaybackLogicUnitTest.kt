@@ -223,13 +223,13 @@ class PlaybackLogicUnitTest {
     }
 
     @Test
-    fun stringsXml_hasSuiiPlayerAppName() {
+    fun stringsXml_hasNexaPlayerAppName() {
         val stringsFile = listOf(
             File("src/main/res/values/strings.xml"),
             File("app/src/main/res/values/strings.xml")
         ).first { it.exists() }
         val xml = stringsFile.readText()
-        assertTrue(xml.contains("<string name=\"app_name\">Suii Player</string>"))
+        assertTrue(xml.contains("<string name=\"app_name\">Nexa Player</string>"))
     }
 
     @Test
@@ -260,5 +260,47 @@ class PlaybackLogicUnitTest {
             File("app/src/main/res/values/dimens.xml")
         ).first { it.exists() }.readText()
         assertTrue(portDimens.contains("<dimen name=\"player_bottom_controls_padding_bottom\">0dp</dimen>"))
+    }
+
+    @Test
+    fun subtitleCueParser_parsesSrtVttAssAndFindsActiveCues() {
+        val srt = """
+            1
+            00:00:01,500 --> 00:00:04,000
+            <i>Hello</i> world!
+
+            2
+            00:00:05,000 --> 00:00:08,250
+            Line one
+            Line two
+        """.trimIndent()
+        val srtCues = SubtitleCueParser.parseString(srt, false)
+        assertEquals(2, srtCues.size)
+        assertEquals("Hello world!", SubtitleCueParser.findActiveText(srtCues, 2_000L))
+        assertNull(SubtitleCueParser.findActiveText(srtCues, 4_500L))
+        assertEquals("Line one\nLine two", SubtitleCueParser.findActiveText(srtCues, 6_000L))
+
+        val vtt = """
+            WEBVTT
+
+            00:10.500 --> 00:13.000
+            <b>Quick</b> caption
+        """.trimIndent()
+        val vttCues = SubtitleCueParser.parseString(vtt, false)
+        assertEquals(1, vttCues.size)
+        assertEquals("Quick caption", SubtitleCueParser.findActiveText(vttCues, 11_000L))
+
+        val ass = """
+            [Script Info]
+            Title: Test
+
+            [Events]
+            Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+            Dialogue: 0,0:00:02.00,0:00:05.50,Default,,0,0,0,,{\i1}First{\i0}\NSecond line
+        """.trimIndent()
+        val assCues = SubtitleCueParser.parseString(ass)
+        assertEquals(1, assCues.size)
+        assertEquals("First\nSecond line", SubtitleCueParser.findActiveText(assCues, 3_500L))
+        assertNull(SubtitleCueParser.findActiveText(assCues, 6_000L))
     }
 }

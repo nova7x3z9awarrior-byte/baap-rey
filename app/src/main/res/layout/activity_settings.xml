@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/settingsRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -8,30 +9,31 @@
 
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="64dp"
-        android:background="@drawable/bg_home_header_gradient"
+        android:layout_height="58dp"
+        android:background="@color/nexa_bg"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingHorizontal="10dp">
 
         <ImageView
             android:id="@+id/btnSettingsBack"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/cd_back"
-            android:padding="12dp"
-            android:src="@drawable/ic_back" />
+            android:padding="10dp"
+            android:src="@drawable/ic_back"
+            app:tint="#E8EAED" />
 
         <TextView
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="6dp"
             android:layout_weight="1"
-            android:fontFamily="@font/outfit"
+            android:fontFamily="@font/roboto"
             android:text="Settings"
             android:textColor="@color/nexa_text_primary"
-            android:textSize="19sp"
+            android:textSize="19.5sp"
             android:textStyle="bold" />
 
         <TextView
@@ -50,14 +52,15 @@
     <EditText
         android:id="@+id/etSearchSettings"
         android:layout_width="match_parent"
-        android:layout_height="50dp"
+        android:layout_height="46dp"
         android:layout_marginHorizontal="16dp"
-        android:layout_marginTop="2dp"
+        android:layout_marginTop="4dp"
         android:layout_marginBottom="10dp"
-        android:background="@drawable/bg_search_flat"
+        android:background="@drawable/bg_chip_pill"
+        android:fontFamily="@font/roboto"
         android:hint="Search settings..."
         android:inputType="text"
-        android:paddingHorizontal="14dp"
+        android:paddingHorizontal="16dp"
         android:textColor="@color/nexa_text_primary"
         android:textColorHint="@color/nexa_text_muted"
         android:textSize="13.5sp" />
@@ -70,7 +73,8 @@
     <ScrollView
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1">
+        android:layout_weight="1"
+        android:clipToPadding="false">
 
         <LinearLayout
             android:layout_width="match_parent"

@@ -140,6 +140,13 @@ final class UiHelper {
             sheet.setLayoutParams(rawLp);
         }
 
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(sheet, (v, insets) -> {
+            int navBottom = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars()).bottom;
+            v.setPadding(v.getPaddingLeft(), v.getPaddingTop(), v.getPaddingRight(), navBottom);
+            return insets;
+        });
+        androidx.core.view.ViewCompat.requestApplyInsets(sheet);
+
         try {
             BottomSheetBehavior<View> behavior = BottomSheetBehavior.from(sheet);
             behavior.setDraggable(true);

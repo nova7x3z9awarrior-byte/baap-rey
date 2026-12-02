@@ -78,8 +78,11 @@ class FolderAdapter extends RecyclerView.Adapter<FolderAdapter.VH> {
         FolderItem f = items.get(pos);
         h.tvName.setText(f.name);
         int newCount = 0;
+        long latestTs = 0L;
         for (VideoItem v : f.videos) {
             if (v.isNew() && (v.path == null || !watchedSet.contains(v.path))) newCount++;
+            long ts = v.dateModified > 0 ? v.dateModified : v.dateAdded;
+            if (ts > latestTs) latestTs = ts;
         }
         String countStr = f.videos.size() + (f.videos.size() == 1 ? " video" : " videos");
         if (f.isSafFolder) {
@@ -87,11 +90,21 @@ class FolderAdapter extends RecyclerView.Adapter<FolderAdapter.VH> {
         }
         h.tvCount.setText(countStr);
 
+        if (h.tvFolderDate != null) {
+            String dateStr = formatShortDate(latestTs);
+            if (!dateStr.isEmpty()) {
+                h.tvFolderDate.setText(dateStr);
+                h.tvFolderDate.setVisibility(View.VISIBLE);
+            } else {
+                h.tvFolderDate.setVisibility(View.GONE);
+            }
+        }
+
         if (h.ivFolderIcon != null) {
             if (f.isSafFolder) {
                 h.ivFolderIcon.setImageTintList(ColorStateList.valueOf(accentColor));
             } else {
-                h.ivFolderIcon.setImageTintList(null);
+                h.ivFolderIcon.setImageTintList(ColorStateList.valueOf(0xFF636870));
             }
         }
 
@@ -101,7 +114,7 @@ class FolderAdapter extends RecyclerView.Adapter<FolderAdapter.VH> {
             h.tvName.setTextColor(accentColor);
         } else {
             h.tvNewCount.setVisibility(View.GONE);
-            h.tvName.setTextColor(0xFFF2F3F5);
+            h.tvName.setTextColor(0xFFF1F3F4);
         }
 
         boolean selectionMode = selectedFolderNames != null && !selectedFolderNames.isEmpty();
@@ -142,17 +155,24 @@ class FolderAdapter extends RecyclerView.Adapter<FolderAdapter.VH> {
         });
     }
 
+    static String formatShortDate(long rawTs) {
+        if (rawTs <= 0L) return "";
+        long ms = rawTs > 1_000_000_000_000L ? rawTs : rawTs * 1000L;
+        return new java.text.SimpleDateFormat("M/d/yy", Locale.US).format(new java.util.Date(ms));
+    }
+
     @Override public int getItemCount() { return items.size(); }
 
     static class VH extends RecyclerView.ViewHolder {
         View root;
-        TextView tvName, tvCount, tvNewCount;
+        TextView tvName, tvCount, tvNewCount, tvFolderDate;
         ImageView btnMore, ivFolderIcon, ivSelectCheck;
         VH(View v) {
             super(v);
             root = v.findViewById(R.id.folderRowRoot);
             tvName = v.findViewById(R.id.tvFolderName);
             tvCount = v.findViewById(R.id.tvVideoCount);
+            tvFolderDate = v.findViewById(R.id.tvFolderDate);
             btnMore = v.findViewById(R.id.btnMoreFolder);
             ivFolderIcon = v.findViewById(R.id.ivFolderIcon);
             tvNewCount = v.findViewById(R.id.tvFolderNewCount);
@@ -282,65 +302,63 @@ class VideoAdapter extends RecyclerView.Adapter<VideoAdapter.VH> {
         long saved = !item.isVaultItem && item.path != null ? prefs.getPosition(item.path) : 0;
         boolean hasProgress = saved > 1000 && item.duration > 0;
         boolean isActiveResume = activeResumePath != null && activeResumePath.equals(item.path);
-        h.tvTitle.setTextColor(isActiveResume ? 0xFF4F8DF7 : 0xFFF2F3F5);
+        h.tvTitle.setTextColor(isActiveResume ? accentColor : 0xFFE4E7EC);
 
         boolean isWatched = item.path != null && watchedSet.contains(item.path);
         boolean isCompleted = item.path != null && completedSet != null && completedSet.contains(item.path);
         boolean isFav = item.path != null && favSet.contains(item.path);
 
-        h.tvBadgeNew.setVisibility(showBadges && item.isNew() && !item.isVaultItem && !isWatched && !isCompleted ? View.VISIBLE : View.GONE);
-        h.tvBadgeSrt.setVisibility(showBadges && item.hasSrt ? View.VISIBLE : View.GONE);
-        h.tvBadge4k.setVisibility(showBadges && item.is4K() ? View.VISIBLE : View.GONE);
+        if (h.tvVideoDate != null) {
+            long ts = item.dateModified > 0 ? item.dateModified : item.dateAdded;
+            String dateStr = FolderAdapter.formatShortDate(ts);
+            if (!dateStr.isEmpty() && !item.isVaultItem) {
+                h.tvVideoDate.setText(dateStr);
+                h.tvVideoDate.setVisibility(View.VISIBLE);
+            } else {
+                h.tvVideoDate.setVisibility(View.GONE);
+            }
+        }
+
+        h.tvBadgeNew.setVisibility(!isGrid ? View.GONE : (showBadges && item.isNew() && !item.isVaultItem && !isWatched && !isCompleted ? View.VISIBLE : View.GONE));
+        h.tvBadgeSrt.setVisibility(!isGrid ? View.GONE : (showBadges && item.hasSrt ? View.VISIBLE : View.GONE));
+        h.tvBadge4k.setVisibility(!isGrid ? View.GONE : (showBadges && item.is4K() ? View.VISIBLE : View.GONE));
         if (h.ivFavStar != null) {
             h.ivFavStar.setVisibility(!item.isVaultItem && isFav ? View.VISIBLE : View.GONE);
         }
         if (h.ivCompletedBadge != null) {
-            h.ivCompletedBadge.setVisibility(showBadges && !item.isVaultItem && isCompleted ? View.VISIBLE : View.GONE);
+            h.ivCompletedBadge.setVisibility(View.GONE);
         }
 
         if (h.tvThumbDuration != null) {
             h.tvThumbDuration.setText(fmt(item.duration));
-            h.tvThumbDuration.setVisibility(showBadges && item.duration > 0 ? View.VISIBLE : View.GONE);
+            h.tvThumbDuration.setVisibility(isGrid && showBadges && item.duration > 0 ? View.VISIBLE : View.GONE);
         }
 
         if (h.ivAudioPlaceIcon != null) {
             h.ivAudioPlaceIcon.setVisibility(View.GONE);
         }
 
-        String resTag = item.getQualityBadge();
-        String sizeTag = formatSize(item.size);
         if (hasProgress) {
-            String progressText = fmt(saved) + " / " + fmt(item.duration);
-            if (showBadges && !sizeTag.isEmpty()) progressText += " • " + sizeTag;
+            String progressText = fmt(saved) + "/" + fmt(item.duration);
             h.tvMeta.setText(progressText);
-            h.tvMeta.setTextColor(isActiveResume ? 0xFF4F8DF7 : 0xFFA1A4AC);
+            h.tvMeta.setTextColor(isActiveResume ? accentColor : 0xFF8E949E);
             if (showBadges) {
                 h.thumbProgressTrack.setVisibility(View.VISIBLE);
                 h.thumbProgressFill.setBackgroundColor(accentColor);
-                float ratio = Math.max(0.04f, Math.min(1f, saved / (float) item.duration));
+                float ratio = Math.max(0.03f, Math.min(1f, saved / (float) item.duration));
                 h.thumbProgressFill.setPivotX(0f);
                 h.thumbProgressFill.setScaleX(ratio);
             } else {
                 h.thumbProgressTrack.setVisibility(View.GONE);
             }
         } else {
-            h.tvMeta.setTextColor(isCompleted ? 0xFF4F8DF7 : 0xFFA1A4AC);
-            if (showBadges) {
-                StringBuilder meta = new StringBuilder();
-                if (item.isVaultItem) meta.append("Encrypted");
-                else if (isCompleted) meta.append("Completed");
-                if (!resTag.isEmpty()) {
-                    if (meta.length() > 0) meta.append(" • ");
-                    meta.append(resTag);
-                }
-                if (!sizeTag.isEmpty()) {
-                    if (meta.length() > 0) meta.append(" • ");
-                    meta.append(sizeTag);
-                }
-                if (meta.length() == 0) meta.append(fmt(item.duration));
-                h.tvMeta.setText(meta.toString());
+            h.tvMeta.setTextColor(isActiveResume ? accentColor : 0xFF8E949E);
+            if (item.isVaultItem) {
+                h.tvMeta.setText("Encrypted");
+            } else if (isCompleted && item.duration > 0) {
+                h.tvMeta.setText(fmt(item.duration) + "/" + fmt(item.duration));
             } else {
-                h.tvMeta.setText(item.isVaultItem ? "Encrypted" : fmt(item.duration));
+                h.tvMeta.setText(fmt(item.duration));
             }
             h.thumbProgressTrack.setVisibility(View.GONE);
         }
@@ -397,7 +415,7 @@ class VideoAdapter extends RecyclerView.Adapter<VideoAdapter.VH> {
     static class VH extends RecyclerView.ViewHolder {
         View root, thumbProgressTrack, thumbProgressFill, thumbContainer;
         ImageView ivThumb, ivAudioPlaceIcon, btnMore, ivFavStar, ivCompletedBadge, ivSelectCheck;
-        TextView tvTitle, tvBadgeNew, tvBadgeSrt, tvBadge4k, tvMeta, tvThumbDuration;
+        TextView tvTitle, tvBadgeNew, tvBadgeSrt, tvBadge4k, tvMeta, tvThumbDuration, tvVideoDate;
         VH(View v) {
             super(v);
             root = v.findViewById(R.id.videoRowRoot);
@@ -421,6 +439,7 @@ class VideoAdapter extends RecyclerView.Adapter<VideoAdapter.VH> {
             tvBadge4k = v.findViewById(R.id.tvBadge4k);
             tvMeta = v.findViewById(R.id.tvVideoMeta);
             tvThumbDuration = v.findViewById(R.id.tvThumbDuration);
+            tvVideoDate = v.findViewById(R.id.tvVideoDate);
             ivFavStar = v.findViewById(R.id.ivFavStar);
             ivCompletedBadge = v.findViewById(R.id.ivCompletedBadge);
             thumbProgressTrack = v.findViewById(R.id.thumbProgressTrack);

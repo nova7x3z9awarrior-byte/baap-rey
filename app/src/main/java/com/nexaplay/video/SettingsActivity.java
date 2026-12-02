@@ -67,6 +67,8 @@ public class SettingsActivity extends AppCompatActivity {
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        getWindow().setStatusBarColor(0xFF101318);
+        getWindow().setNavigationBarColor(0xFF101318);
         setContentView(R.layout.activity_settings);
         View root = findViewById(R.id.settingsRoot);
         ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
@@ -219,7 +221,7 @@ public class SettingsActivity extends AppCompatActivity {
         addS(R.drawable.ic_eye_outline, "Show hidden files", "Include dot-prefixed folders", prefs.isShowHidden(), v -> { prefs.raw().edit().putBoolean("show_hidden", v).apply(); MainActivity.markLibraryDirty(); });
         addS(R.drawable.ic_eye_outline, "Show file extensions", "Display .mp4 / .mkv / .webm", prefs.isShowExt(), v -> prefs.raw().edit().putBoolean("show_ext", v).apply());
         addA(R.drawable.ic_folder_outline, "Unhide all hidden folders", "Restore hidden library folders", () -> { prefs.clearExcludedFolders(); MainActivity.markLibraryDirty(); Toast.makeText(this, "Hidden folders restored", Toast.LENGTH_SHORT).show(); });
-        addS(R.drawable.ic_vault, "Biometric App Lock", "Require device biometric unlock when opening Suii Player", prefs.isAppLockEnabled(), v -> {
+        addS(R.drawable.ic_vault, "Biometric App Lock", "Require device biometric unlock when opening Nexa Player", prefs.isAppLockEnabled(), v -> {
             if (v && BiometricManager.from(this).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) != BiometricManager.BIOMETRIC_SUCCESS) {
                 Toast.makeText(this, "No biometric lock enrolled on this device", Toast.LENGTH_SHORT).show();
                 prefs.setAppLockEnabled(false);
@@ -228,7 +230,7 @@ public class SettingsActivity extends AppCompatActivity {
                 prefs.setAppLockEnabled(v);
             }
         });
-        addI(R.drawable.ic_info, "Offline Engine Info", "Suii Player v3.0 • 100% Offline • LibVLC + MediaCodec");
+        addI(R.drawable.ic_info, "Offline Engine Info", "Nexa Player v3.0 • 100% Offline • LibVLC + MediaCodec");
         addA(R.drawable.ic_info, "View last crash log", "Check diagnostic engine log", () -> UiHelper.showDialog(UiHelper.dialogBuilder(this)
                 .setTitle("Last Crash Log").setMessage(prefs.getLastCrash()).setPositiveButton("OK", null)));
     }
@@ -283,7 +285,7 @@ public class SettingsActivity extends AppCompatActivity {
 
         TextView tv = new TextView(this);
         tv.setText(t);
-        tv.setTextColor(0xFF858992);
+        tv.setTextColor(0xFF8E949E);
         tv.setTextSize(12.5f);
         tv.setLetterSpacing(0.04f);
         tv.setTypeface(Typeface.DEFAULT_BOLD);
@@ -307,7 +309,7 @@ public class SettingsActivity extends AppCompatActivity {
         SectionHolder cur = sections.get(sections.size() - 1);
         if (!cur.items.isEmpty()) {
             View divider = new View(this);
-            divider.setBackgroundColor(0xFF292B30);
+            divider.setBackgroundColor(0xFF1D222B);
             LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-1, UiHelper.dp(this, 1));
             dlp.setMargins(UiHelper.dp(this, 48), 0, UiHelper.dp(this, 8), 0);
             cur.card.addView(divider, dlp);
@@ -341,7 +343,7 @@ public class SettingsActivity extends AppCompatActivity {
         sw.setThumbTintMode(PorterDuff.Mode.SRC_IN);
         sw.setTrackTintMode(PorterDuff.Mode.SRC_IN);
         sw.setThumbTintList(ColorStateList.valueOf(checked ? 0xFFFFFFFF : 0xFFE4E7EE));
-        sw.setTrackTintList(ColorStateList.valueOf(checked ? 0xFF4F8DF7 : 0xFF34373E));
+        sw.setTrackTintList(ColorStateList.valueOf(checked ? 0xFF669DF6 : 0xFF2B313C));
     }
 
     private void addS(@DrawableRes int iconRes, String t, String s, boolean def, java.util.function.Consumer<Boolean> cb) {

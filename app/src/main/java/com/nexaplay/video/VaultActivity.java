@@ -2,20 +2,25 @@ package com.nexaplay.video;
 
 import android.content.ContentUris;
 import android.content.Intent;
-import android.graphics.Color;
-import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 import android.provider.Settings;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
+import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.PopupMenu;
 import android.widget.ProgressBar;
@@ -43,24 +48,49 @@ import java.util.HashSet;
 public class VaultActivity extends AppCompatActivity {
     private VaultManager vault;
     private PrefsManager prefs;
-    private View pinArea, vaultContentArea;
+    private View vaultRoot, vaultTopBar, pinArea, vaultContentArea;
     private TextView tvVaultTitle, tvPinPrompt, tvVaultEmpty, btnForgotPin;
+    private ImageView btnVaultInfo, btnBiometricPin;
+    private EditText etHiddenPin;
     private final TextView[] boxes = new TextView[4];
     private RecyclerView recycler;
     private Button btnConfirmEncrypt;
     private FloatingActionButton fabAdd;
+
     private String pinMode = "unlock", firstPin = "", entered = "";
+    private int revealedIndex = -1;
+    private boolean cursorVisible = true;
+    private boolean updatingPinText = false;
     private boolean unlocked = false, inPickerFolders = false;
     private FolderItem openPickerFolder = null;
     private final ArrayList<VideoItem> vaultVideos = new ArrayList<>();
     private final HashSet<String> pickedPaths = new HashSet<>();
 
+    private final Handler pinHandler = new Handler(Looper.getMainLooper());
+    private final Runnable cursorBlinkRunnable = new Runnable() {
+        @Override public void run() {
+            if (!unlocked && !isFinishing() && !isDestroyed()) {
+                cursorVisible = !cursorVisible;
+                updateBoxes();
+                pinHandler.postDelayed(this, 520L);
+            }
+        }
+    };
+    private final Runnable maskDigitRunnable = () -> {
+        revealedIndex = -1;
+        updateBoxes();
+    };
+
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        getWindow().setStatusBarColor(0xFF121318);
+        getWindow().setNavigationBarColor(0xFF121318);
         setContentView(R.layout.activity_vault);
-        View root = findViewById(R.id.vaultRoot);
-        ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
+
+        vaultRoot = findViewById(R.id.vaultRoot);
+        vaultTopBar = findViewById(R.id.vaultTopBar);
+        ViewCompat.setOnApplyWindowInsetsListener(vaultRoot, (v, insets) -> {
             Insets sys = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
             v.setPadding(sys.left, sys.top, sys.right, sys.bottom);
             return insets;
@@ -71,9 +101,13 @@ public class VaultActivity extends AppCompatActivity {
         pinArea = findViewById(R.id.pinArea);
         vaultContentArea = findViewById(R.id.vaultContentArea);
         tvVaultTitle = findViewById(R.id.tvVaultTitle);
+        btnVaultInfo = findViewById(R.id.btnVaultInfo);
         tvPinPrompt = findViewById(R.id.tvPinPrompt);
         tvVaultEmpty = findViewById(R.id.tvVaultEmpty);
         btnForgotPin = findViewById(R.id.btnForgotPin);
+        btnBiometricPin = findViewById(R.id.btnBiometricPin);
+        etHiddenPin = findViewById(R.id.etHiddenPin);
+
         boxes[0] = findViewById(R.id.pinBox1);
         boxes[1] = findViewById(R.id.pinBox2);
         boxes[2] = findViewById(R.id.pinBox3);
@@ -82,17 +116,17 @@ public class VaultActivity extends AppCompatActivity {
         recycler.setLayoutManager(new LinearLayoutManager(this));
         btnConfirmEncrypt = findViewById(R.id.btnConfirmEncrypt);
         fabAdd = findViewById(R.id.fabVaultAdd);
+
         int accent = prefs.getAccentColor();
         btnForgotPin.setTextColor(accent);
-        android.widget.ImageView ivHero = findViewById(R.id.ivVaultHero);
-        if (ivHero != null) ivHero.setImageTintList(android.content.res.ColorStateList.valueOf(accent));
-        fabAdd.setBackgroundTintList(android.content.res.ColorStateList.valueOf(accent));
+        fabAdd.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xFF5B92F6));
         GradientDrawable btnBg = new GradientDrawable();
         btnBg.setColor(accent);
         btnBg.setCornerRadius(UiHelper.dp(this, 24));
         btnConfirmEncrypt.setBackground(btnBg);
+
         findViewById(R.id.btnVaultBack).setOnClickListener(v -> onBackPressed());
-        findViewById(R.id.btnVaultInfo).setOnClickListener(v -> UiHelper.showDialog(UiHelper.dialogBuilder(this)
+        btnVaultInfo.setOnClickListener(v -> UiHelper.showDialog(UiHelper.dialogBuilder(this)
                 .setTitle("Private Folder")
                 .setMessage("Media files here are encrypted with AES-256 and hidden from all gallery apps.")
                 .setPositiveButton("OK", null)));
@@ -101,6 +135,9 @@ public class VaultActivity extends AppCompatActivity {
                 .setMessage("Verify with biometrics to set a new PIN.")
                 .setPositiveButton("Use Biometric", (d, w) -> tryBiometric(true))
                 .setNegativeButton("Cancel", null)));
+
+        btnBiometricPin.setOnClickListener(v -> tryBiometric(false));
+
         fabAdd.setOnClickListener(v -> {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
                 UiHelper.showDialog(UiHelper.dialogBuilder(this)
@@ -113,13 +150,119 @@ public class VaultActivity extends AppCompatActivity {
             }
         });
         btnConfirmEncrypt.setOnClickListener(v -> encryptSelected());
-        buildKeypad();
+
+        View.OnClickListener openKbListener = v -> focusNativePinKeyboard();
+        findViewById(R.id.pinClickArea).setOnClickListener(openKbListener);
+        findViewById(R.id.pinBoxes).setOnClickListener(openKbListener);
+
+        etHiddenPin.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) {
+                if (updatingPinText || unlocked) return;
+                String digits = s.toString().replaceAll("[^0-9]", "");
+                if (digits.length() > 4) digits = digits.substring(0, 4);
+                if (!digits.equals(s.toString())) {
+                    updatingPinText = true;
+                    s.replace(0, s.length(), digits);
+                    updatingPinText = false;
+                }
+                int prevLen = entered.length();
+                entered = digits;
+                if (entered.length() > prevLen) {
+                    revealedIndex = entered.length() - 1;
+                    pinHandler.removeCallbacks(maskDigitRunnable);
+                    pinHandler.postDelayed(maskDigitRunnable, 300L);
+                } else {
+                    revealedIndex = -1;
+                    pinHandler.removeCallbacks(maskDigitRunnable);
+                }
+                cursorVisible = true;
+                updateBoxes();
+                if (entered.length() == 4) {
+                    pinHandler.postDelayed(VaultActivity.this::submitEnteredPin, 180L);
+                }
+            }
+        });
+
+        boolean hasBiometric = false;
+        try {
+            hasBiometric = BiometricManager.from(this).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) == BiometricManager.BIOMETRIC_SUCCESS;
+        } catch (Exception ignored) {}
+
         if (!vault.hasPin()) {
-            pinMode = "create"; tvPinPrompt.setText("Create 4-Digit PIN"); btnForgotPin.setVisibility(View.GONE);
+            pinMode = "create";
+            tvPinPrompt.setText("Create 4-Digit PIN");
+            btnBiometricPin.setVisibility(View.GONE);
+            btnForgotPin.setVisibility(View.GONE);
         } else {
-            pinMode = "unlock"; tvPinPrompt.setText("Enter PIN"); tryBiometric(false);
+            pinMode = "unlock";
+            tvPinPrompt.setText("Enter your PIN");
+            btnBiometricPin.setVisibility(hasBiometric ? View.VISIBLE : View.GONE);
+            btnForgotPin.setVisibility(hasBiometric ? View.VISIBLE : View.GONE);
+            if (hasBiometric) tryBiometric(false);
         }
         updateBoxes();
+        pinHandler.postDelayed(cursorBlinkRunnable, 520L);
+        pinHandler.postDelayed(this::focusNativePinKeyboard, 180L);
+    }
+
+    @Override protected void onDestroy() {
+        super.onDestroy();
+        pinHandler.removeCallbacksAndMessages(null);
+    }
+
+    private void focusNativePinKeyboard() {
+        if (unlocked || etHiddenPin == null) return;
+        etHiddenPin.requestFocus();
+        InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (imm != null) imm.showSoftInput(etHiddenPin, InputMethodManager.SHOW_IMPLICIT);
+    }
+
+    private void hideNativeKeyboard() {
+        if (etHiddenPin == null) return;
+        etHiddenPin.clearFocus();
+        InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (imm != null) imm.hideSoftInputFromWindow(etHiddenPin.getWindowToken(), 0);
+    }
+
+    private void setHiddenPinValue(String val) {
+        updatingPinText = true;
+        entered = val;
+        etHiddenPin.setText(val);
+        etHiddenPin.setSelection(val.length());
+        updatingPinText = false;
+        revealedIndex = -1;
+        pinHandler.removeCallbacks(maskDigitRunnable);
+        updateBoxes();
+    }
+
+    private void submitEnteredPin() {
+        if (unlocked || entered.length() < 4) return;
+        String curPin = entered;
+        if ("create".equals(pinMode)) {
+            firstPin = curPin;
+            pinMode = "confirm";
+            tvPinPrompt.setText("Confirm your PIN");
+            setHiddenPinValue("");
+        } else if ("confirm".equals(pinMode)) {
+            if (firstPin.equals(curPin)) {
+                vault.setPin(firstPin);
+                unlockSuccess();
+            } else {
+                Toast.makeText(this, "PINs do not match", Toast.LENGTH_SHORT).show();
+                pinMode = "create";
+                tvPinPrompt.setText("Create 4-Digit PIN");
+                setHiddenPinValue("");
+            }
+        } else {
+            if (vault.verifyPin(curPin)) {
+                unlockSuccess();
+            } else {
+                Toast.makeText(this, "Wrong PIN", Toast.LENGTH_SHORT).show();
+                setHiddenPinValue("");
+            }
+        }
     }
 
     private void tryBiometric(boolean resetOnAuth) {
@@ -127,77 +270,56 @@ public class VaultActivity extends AppCompatActivity {
             if (BiometricManager.from(this).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) != BiometricManager.BIOMETRIC_SUCCESS) return;
             new BiometricPrompt(this, ContextCompat.getMainExecutor(this), new BiometricPrompt.AuthenticationCallback() {
                 @Override public void onAuthenticationSucceeded(@NonNull BiometricPrompt.AuthenticationResult r) {
-                    if (resetOnAuth) { pinMode = "create"; entered = ""; updateBoxes(); tvPinPrompt.setText("Create New PIN"); }
-                    else unlockSuccess();
+                    if (resetOnAuth) {
+                        pinMode = "create";
+                        setHiddenPinValue("");
+                        tvPinPrompt.setText("Create New PIN");
+                        focusNativePinKeyboard();
+                    } else {
+                        unlockSuccess();
+                    }
                 }
-            }).authenticate(new BiometricPrompt.PromptInfo.Builder().setTitle("Private Folder").setNegativeButtonText("Use PIN").build());
+            }).authenticate(new BiometricPrompt.PromptInfo.Builder()
+                    .setTitle("Private Folder")
+                    .setNegativeButtonText("Use PIN")
+                    .build());
         } catch (Exception ignored) {}
     }
 
-    private void buildKeypad() {
-        LinearLayout kp = findViewById(R.id.pinKeypad);
-        int keyH = UiHelper.dp(this, 54);
-        int margin = UiHelper.dp(this, 4);
-        int radius = UiHelper.dp(this, 12);
-        int accent = prefs.getAccentColor();
-        String[][] keys = {{"1","2","3"},{"4","5","6"},{"7","8","9"},{"C","0","⌫"}};
-        for (String[] row : keys) {
-            LinearLayout r = new LinearLayout(this);
-            for (String k : row) {
-                TextView t = new TextView(this);
-                t.setText(k);
-                t.setTextSize(k.equals("C") ? 15.5f : 19.5f);
-                t.setTextColor(k.equals("⌫") ? accent : k.equals("C") ? 0xFFA1A4AC : 0xFFF2F3F5);
-                t.setTypeface(Typeface.DEFAULT_BOLD);
-                t.setGravity(Gravity.CENTER);
-                GradientDrawable gd = new GradientDrawable();
-                gd.setColor(0xFF1B1D22);
-                gd.setStroke(UiHelper.dp(this, 1), 0xFF34373E);
-                gd.setCornerRadius(radius);
-                t.setBackground(gd);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, keyH, 1f);
-                lp.setMargins(margin, margin, margin, margin);
-                t.setOnClickListener(v -> onKey(k));
-                r.addView(t, lp);
-            }
-            kp.addView(r);
-        }
-    }
-
-    private void onKey(String k) {
-        if (k.equals("C")) entered = "";
-        else if (k.equals("⌫")) { if (!entered.isEmpty()) entered = entered.substring(0, entered.length() - 1); }
-        else if (entered.length() < 4) entered += k;
-        updateBoxes();
-        if (entered.length() == 4) {
-            if (pinMode.equals("create")) {
-                firstPin = entered; entered = ""; pinMode = "confirm"; tvPinPrompt.setText("Confirm PIN"); updateBoxes();
-            } else if (pinMode.equals("confirm")) {
-                if (firstPin.equals(entered)) { vault.setPin(firstPin); unlockSuccess(); }
-                else { Toast.makeText(this, "PINs do not match", Toast.LENGTH_SHORT).show(); entered = ""; pinMode = "create"; tvPinPrompt.setText("Create PIN"); updateBoxes(); }
-            } else {
-                if (vault.verifyPin(entered)) unlockSuccess();
-                else { Toast.makeText(this, "Wrong PIN", Toast.LENGTH_SHORT).show(); entered = ""; updateBoxes(); }
-            }
-        }
-    }
-
     private void updateBoxes() {
-        GradientDrawable activeBox = new GradientDrawable();
-        activeBox.setColor(prefs.getAccentSoftColor());
-        activeBox.setCornerRadius(UiHelper.dp(this, 12));
         for (int i = 0; i < 4; i++) {
-            boolean filled = i < entered.length();
-            boxes[i].setText(filled ? "●" : "");
-            if (filled || i == entered.length()) {
-                boxes[i].setBackground(activeBox.getConstantState().newDrawable());
+            boolean hasDigit = i < entered.length();
+            boolean isActive = !unlocked && i == entered.length();
+            boxes[i].setBackgroundResource(isActive ? R.drawable.bg_pin_slot_active : R.drawable.bg_pin_slot_inactive);
+            if (hasDigit) {
+                if (i == revealedIndex) {
+                    boxes[i].setText(String.valueOf(entered.charAt(i)));
+                } else {
+                    boxes[i].setText("●");
+                }
+            } else if (isActive && cursorVisible) {
+                boxes[i].setText("|");
             } else {
-                boxes[i].setBackgroundResource(R.drawable.bg_pin_box);
+                boxes[i].setText("");
             }
         }
     }
 
-    private void unlockSuccess() { unlocked = true; pinArea.setVisibility(View.GONE); vaultContentArea.setVisibility(View.VISIBLE); renderVaultView(); }
+    private void unlockSuccess() {
+        unlocked = true;
+        pinHandler.removeCallbacks(cursorBlinkRunnable);
+        pinHandler.removeCallbacks(maskDigitRunnable);
+        hideNativeKeyboard();
+        getWindow().setStatusBarColor(0xFF101318);
+        getWindow().setNavigationBarColor(0xFF101318);
+        if (vaultRoot != null) vaultRoot.setBackgroundColor(0xFF101318);
+        if (vaultTopBar != null) vaultTopBar.setBackgroundColor(0xFF101318);
+        tvVaultTitle.setVisibility(View.VISIBLE);
+        btnVaultInfo.setVisibility(View.VISIBLE);
+        pinArea.setVisibility(View.GONE);
+        vaultContentArea.setVisibility(View.VISIBLE);
+        renderVaultView();
+    }
 
     private void renderVaultView() {
         if (inPickerFolders) {

@@ -72,8 +72,8 @@ public class PrefsManager {
     public boolean isShowExt() { return p.getBoolean("show_ext", true); }
     public int getAccentIndex() { return 0; }
     public void setAccentIndex(int idx) { p.edit().putInt("accent_idx", 0).apply(); }
-    public int getAccentColor() { return 0xFF4F8DF7; }
-    public int getAccentSoftColor() { return 0xFF1D2B49; }
+    public int getAccentColor() { return 0xFF669DF6; }
+    public int getAccentSoftColor() { return 0xFF232D3F; }
     public boolean isShowResumeFab() { return p.getBoolean("show_resume_fab", true); }
     public boolean isShowVideoBadges() { return p.getBoolean("show_video_badges", true); }
     public int getGridColumns() { return p.getInt("grid_cols", 2); }
@@ -177,6 +177,19 @@ public class PrefsManager {
     public void setSubBold(boolean v) { p.edit().putBoolean("sub_bold", v).apply(); }
     public int getSubBottomMargin() { return p.getInt("sub_margin", 36); }
     public void setSubBottomMargin(int m) { p.edit().putInt("sub_margin", Math.max(0, Math.min(180, m))).apply(); }
+    public float getSubPosXNorm() { return p.getFloat("sub_pos_x_norm", 0.5f); }
+    public float getSubPosYNorm() { return p.getFloat("sub_pos_y_norm", -1f); }
+    public void setSubPosNorm(float xNorm, float yNorm) {
+        p.edit().putFloat("sub_pos_x_norm", xNorm).putFloat("sub_pos_y_norm", yNorm).apply();
+    }
+    public void resetSubPosNorm() {
+        p.edit().remove("sub_pos_x_norm").remove("sub_pos_y_norm").apply();
+    }
+    public void setSubSize(int sp) { p.edit().putInt("sub_size", Math.max(12, Math.min(48, sp))).apply(); }
+    public boolean isSwAudioDecoder() { return p.getBoolean("sw_audio_decoder", false); }
+    public void setSwAudioDecoder(boolean v) { p.edit().putBoolean("sw_audio_decoder", v).apply(); }
+    public String getQuickToolsConfig() { return p.getString("quick_tools_cfg", ""); }
+    public void setQuickToolsConfig(String cfg) { p.edit().putString("quick_tools_cfg", cfg == null ? "" : cfg).apply(); }
 
     // --- Video Adjustments & Deinterlace & Per-File Overrides ---
     public float getVideoBrightness() { return p.getFloat("vf_bright", 1.0f); }

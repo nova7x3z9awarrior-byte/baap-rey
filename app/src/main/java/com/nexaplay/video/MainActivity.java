@@ -80,6 +80,8 @@ public class MainActivity extends AppCompatActivity {
     private LinearLayout fabResumePill, emptyContainer, pullRefreshHeader;
     private LinearLayout chipContinue, chipRecentlyAdded, chipUnplayed, chipRecent, chipFavs, chipPlaylist;
     private View topBar, selectionHeaderBar, chipBar, subFilterBar, mainRoot, settingsTabPanel, homeCoordinator;
+    private View headerContainer, collapsibleHeader, divFilterView, bottomBar, bottomDivider;
+    private Insets lastSysInsets = Insets.NONE;
     private PrefsManager prefs;
     private VaultManager vaultManager;
     private Typeface brandTypeface, regularTitleTypeface;
@@ -149,6 +151,8 @@ public class MainActivity extends AppCompatActivity {
         vaultManager = new VaultManager(this);
 
         mainRoot = findViewById(R.id.mainRoot);
+        headerContainer = findViewById(R.id.headerContainer);
+        collapsibleHeader = findViewById(R.id.collapsibleHeader);
         homeCoordinator = findViewById(R.id.homeCoordinator);
         appBarLayout = findViewById(R.id.appBarLayout);
         recyclerView = findViewById(R.id.recyclerView);
@@ -169,6 +173,9 @@ public class MainActivity extends AppCompatActivity {
         settingsTabPanel = findViewById(R.id.settingsTabPanel);
         chipBar = findViewById(R.id.chipBar);
         subFilterBar = findViewById(R.id.subFilterBar);
+        divFilterView = findViewById(R.id.divFilterView);
+        bottomBar = findViewById(R.id.bottomBar);
+        bottomDivider = findViewById(R.id.bottomDivider);
         chipContinue = findViewById(R.id.chipContinue);
         tvChipContinue = findViewById(R.id.tvChipContinue);
         chipRecentlyAdded = findViewById(R.id.chipRecentlyAdded);
@@ -191,14 +198,18 @@ public class MainActivity extends AppCompatActivity {
         tvNavVideo = findViewById(R.id.tvNavVideo);
         tvNavSettings = findViewById(R.id.tvNavSettings);
 
-        try { brandTypeface = ResourcesCompat.getFont(this, R.font.outfit); } catch (Exception ignored) {}
-        try { regularTitleTypeface = ResourcesCompat.getFont(this, R.font.plus_jakarta_sans); } catch (Exception ignored) {}
+        try { brandTypeface = ResourcesCompat.getFont(this, R.font.roboto); } catch (Exception ignored) {}
+        try { regularTitleTypeface = ResourcesCompat.getFont(this, R.font.roboto); } catch (Exception ignored) {}
         if (brandTypeface == null) brandTypeface = Typeface.DEFAULT_BOLD;
         if (regularTitleTypeface == null) regularTitleTypeface = Typeface.DEFAULT;
 
         ViewCompat.setOnApplyWindowInsetsListener(mainRoot, (v, insets) -> {
             Insets sys = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
-            v.setPadding(sys.left, sys.top, sys.right, sys.bottom);
+            lastSysInsets = sys;
+            v.setPadding(sys.left, 0, sys.right, 0);
+            if (headerContainer != null) headerContainer.setPadding(0, sys.top, 0, 0);
+            if (bottomBar != null) bottomBar.setPadding(0, UiHelper.dp(this, 8), 0, sys.bottom + UiHelper.dp(this, 8));
+            applyChromeInsetsAndPalette();
             return insets;
         });
 
@@ -403,7 +414,7 @@ public class MainActivity extends AppCompatActivity {
                     }
                 }
             }).authenticate(new BiometricPrompt.PromptInfo.Builder()
-                    .setTitle("Unlock Suii Player")
+                    .setTitle("Unlock Nexa Player")
                     .setSubtitle("Verify to access your media library")
                     .setNegativeButtonText("Exit")
                     .build());
@@ -576,8 +587,8 @@ public class MainActivity extends AppCompatActivity {
         int accent = prefs.getAccentColor();
         int accentSoft = prefs.getAccentSoftColor();
         GradientDrawable fabBg = new GradientDrawable();
-        fabBg.setColor(accent);
-        fabBg.setCornerRadius(UiHelper.dp(this, 26));
+        fabBg.setColor(0xFF5B92F6);
+        fabBg.setCornerRadius(UiHelper.dp(this, 27));
         fabResumePill.setBackground(fabBg);
         scanProgressBar.setIndeterminateTintList(ColorStateList.valueOf(accent));
         ImageView tabVaultIcon = findViewById(R.id.ivTabVaultIcon);
@@ -585,7 +596,7 @@ public class MainActivity extends AppCompatActivity {
         if (tabVaultIcon != null) tabVaultIcon.setImageTintList(ColorStateList.valueOf(0xFFD9DBE0));
         if (tabSettingsIcon != null) tabSettingsIcon.setImageTintList(ColorStateList.valueOf(0xFFD9DBE0));
         if (btnFilter != null) {
-            btnFilter.setImageTintList(ColorStateList.valueOf(filterSpec.isActive() ? accent : 0xFFA1A4AC));
+            btnFilter.setImageTintList(ColorStateList.valueOf(filterSpec.isActive() ? accent : 0xFF8E949E));
         }
 
         GradientDrawable pillBg = new GradientDrawable();
@@ -596,13 +607,48 @@ public class MainActivity extends AppCompatActivity {
             ivNavVideo.setImageResource(R.drawable.ic_nav_media_active);
             ivNavVideo.setImageTintList(null);
             ivNavSettings.setBackground(null);
-            ivNavSettings.setImageTintList(ColorStateList.valueOf(0xFF858992));
+            ivNavSettings.setImageTintList(ColorStateList.valueOf(0xFF8E949E));
         } else {
             ivNavSettings.setBackground(pillBg);
-            ivNavSettings.setImageTintList(ColorStateList.valueOf(0xFF4F8DF7));
+            ivNavSettings.setImageTintList(ColorStateList.valueOf(accent));
             ivNavVideo.setBackground(null);
             ivNavVideo.setImageResource(R.drawable.ic_nav_media_inactive);
             ivNavVideo.setImageTintList(null);
+        }
+    }
+
+    private void applyChromeInsetsAndPalette() {
+        boolean inFolderMode = (navMode == 0 && openFolder != null);
+        int bgColor = inFolderMode ? 0xFF111318 : 0xFF101318;
+        int navBarColor = inFolderMode ? 0xFF111318 : 0xFF161A20;
+        getWindow().setStatusBarColor(bgColor);
+        getWindow().setNavigationBarColor(navBarColor);
+        if (mainRoot != null) mainRoot.setBackgroundColor(bgColor);
+        if (headerContainer != null) headerContainer.setBackgroundColor(bgColor);
+        if (topBar != null) topBar.setBackgroundColor(bgColor);
+        if (selectionHeaderBar != null) selectionHeaderBar.setBackgroundColor(bgColor);
+        if (collapsibleHeader != null) collapsibleHeader.setBackgroundColor(bgColor);
+        if (chipBar != null) chipBar.setBackgroundColor(bgColor);
+        if (subFilterBar != null) subFilterBar.setBackgroundColor(bgColor);
+
+        if (bottomBar != null) bottomBar.setVisibility(inFolderMode ? View.GONE : View.VISIBLE);
+        if (bottomDivider != null) bottomDivider.setVisibility(inFolderMode ? View.GONE : View.VISIBLE);
+
+        if (recyclerView != null) {
+            int bottomPad = inFolderMode
+                    ? lastSysInsets.bottom + UiHelper.dp(this, 88)
+                    : UiHelper.dp(this, 96);
+            recyclerView.setPadding(0, UiHelper.dp(this, 4), 0, bottomPad);
+        }
+        if (fabResumePill != null && fabResumePill.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+            ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) fabResumePill.getLayoutParams();
+            int targetBottom = inFolderMode
+                    ? lastSysInsets.bottom + UiHelper.dp(this, 16)
+                    : UiHelper.dp(this, 16);
+            if (mlp.bottomMargin != targetBottom) {
+                mlp.bottomMargin = targetBottom;
+                fabResumePill.setLayoutParams(mlp);
+            }
         }
     }
 
@@ -1004,26 +1050,27 @@ public class MainActivity extends AppCompatActivity {
     private void styleTopTitle(boolean isBrandHome) {
         if (isBrandHome) {
             tvTopTitle.setTypeface(brandTypeface, Typeface.BOLD);
-            tvTopTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 25f);
-            tvTopTitle.setLetterSpacing(0.01f);
+            tvTopTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f);
+            tvTopTitle.setLetterSpacing(-0.01f);
         } else {
             tvTopTitle.setTypeface(regularTitleTypeface, Typeface.NORMAL);
-            tvTopTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18.5f);
+            tvTopTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f);
             tvTopTitle.setLetterSpacing(0f);
         }
     }
 
     private void applyTwoToneBrandTitle() {
         String full = getString(R.string.app_name);
-        int split = full.regionMatches(true, 0, "SUII", 0, 4) ? 4 : full.indexOf(' ');
+        int split = full.indexOf(' ');
+        if (split < 0 && full.regionMatches(true, 0, "Nexa", 0, 4)) split = 4;
         if (split > 0 && split < full.length() - 1) {
             android.text.SpannableString ss = new android.text.SpannableString(full);
-            ss.setSpan(new android.text.style.ForegroundColorSpan(0xFFF2F3F5), 0, split, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            ss.setSpan(new android.text.style.ForegroundColorSpan(0xFF4F8DF7), split, full.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            ss.setSpan(new android.text.style.ForegroundColorSpan(0xFFFFFFFF), 0, split, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            ss.setSpan(new android.text.style.ForegroundColorSpan(0xFF669DF6), split, full.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             tvTopTitle.setText(ss);
         } else {
             tvTopTitle.setText(full);
-            tvTopTitle.setTextColor(0xFFF2F3F5);
+            tvTopTitle.setTextColor(0xFFFFFFFF);
         }
     }
 
@@ -1046,9 +1093,10 @@ public class MainActivity extends AppCompatActivity {
         homeCoordinator.setVisibility(View.VISIBLE);
         recyclerView.setVisibility(View.VISIBLE);
         applyCustomAccent();
-        tvNavVideo.setTextColor(0xFFF2F3F5);
+        applyChromeInsetsAndPalette();
+        tvNavVideo.setTextColor(0xFFFFFFFF);
         tvNavVideo.setTypeface(Typeface.DEFAULT_BOLD);
-        tvNavSettings.setTextColor(0xFFA1A4AC);
+        tvNavSettings.setTextColor(0xFF8E949E);
         tvNavSettings.setTypeface(Typeface.DEFAULT);
 
         String destKey = currentDestKey();
@@ -1069,12 +1117,15 @@ public class MainActivity extends AppCompatActivity {
             appBarLayout.setExpanded(wantExpanded == null || wantExpanded, false);
         }
 
-        chipBar.setVisibility(openFolder == null ? View.VISIBLE : View.GONE);
+        boolean inFolder = openFolder != null;
+        chipBar.setVisibility(inFolder ? View.GONE : View.VISIBLE);
         subFilterBar.setVisibility(View.VISIBLE);
-        tvAllFoldersDrop.setVisibility(openFolder == null ? View.VISIBLE : View.GONE);
+        tvAllFoldersDrop.setVisibility(inFolder ? View.GONE : View.VISIBLE);
         tvAllFoldersDrop.setText(dropdownLabelForCategory());
+        if (btnFilter != null) btnFilter.setVisibility(inFolder ? View.GONE : View.VISIBLE);
+        if (divFilterView != null) divFilterView.setVisibility(inFolder ? View.GONE : View.VISIBLE);
         updateResumeFabVisibility();
-        findViewById(R.id.btnSearch).setVisibility(View.VISIBLE);
+        findViewById(R.id.btnSearch).setVisibility(inFolder ? View.GONE : View.VISIBLE);
         findViewById(R.id.btnTopMore).setVisibility(View.VISIBLE);
 
         updateChipStates();
@@ -1087,7 +1138,7 @@ public class MainActivity extends AppCompatActivity {
             ivBrandLogo.setVisibility(View.GONE);
             styleTopTitle(false);
             tvTopTitle.setText(openFolder.name);
-            tvTopTitle.setTextColor(0xFFF2F3F5);
+            tvTopTitle.setTextColor(0xFFECEEF2);
             currentVideos.clear(); currentVideos.addAll(openFolder.videos);
             showVideoList();
             updateBatchBar();
@@ -1098,7 +1149,7 @@ public class MainActivity extends AppCompatActivity {
             btnBackMain.setVisibility(View.VISIBLE);
             ivBrandLogo.setVisibility(View.GONE);
             styleTopTitle(false);
-            tvTopTitle.setTextColor(0xFFF2F3F5);
+            tvTopTitle.setTextColor(0xFFECEEF2);
         } else {
             btnBackMain.setVisibility(View.GONE);
             ivBrandLogo.setVisibility(View.GONE);
@@ -1211,11 +1262,12 @@ public class MainActivity extends AppCompatActivity {
         findViewById(R.id.btnTopMore).setVisibility(View.GONE);
         styleTopTitle(false);
         tvTopTitle.setText("Settings");
-        tvTopTitle.setTextColor(0xFFF2F3F5);
+        tvTopTitle.setTextColor(0xFFF1F3F4);
         applyCustomAccent();
-        tvNavVideo.setTextColor(0xFFA1A4AC);
+        applyChromeInsetsAndPalette();
+        tvNavVideo.setTextColor(0xFF8E949E);
         tvNavVideo.setTypeface(Typeface.DEFAULT);
-        tvNavSettings.setTextColor(0xFFF2F3F5);
+        tvNavSettings.setTextColor(0xFFFFFFFF);
         tvNavSettings.setTypeface(Typeface.DEFAULT_BOLD);
     }
 
@@ -1248,8 +1300,12 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void attachVideoAdapter() {
-        String filterBadge = filterSpec.isActive() ? " • Filtered" : "";
-        tvCountSummary.setText(filteredVideos.size() + (filteredVideos.size() == 1 ? " video" : " videos") + filterBadge);
+        if (openFolder != null) {
+            tvCountSummary.setText("");
+        } else {
+            String filterBadge = filterSpec.isActive() ? " • Filtered" : "";
+            tvCountSummary.setText(filteredVideos.size() + (filteredVideos.size() == 1 ? " video" : " videos") + filterBadge);
+        }
         tvEmpty.setText(filterSpec.isActive() ? "No videos match current filters" : "No videos here yet");
         emptyContainer.setVisibility(filteredVideos.isEmpty() && !scanRunning ? View.VISIBLE : View.GONE);
         VideoAdapter adapter = new VideoAdapter(filteredVideos, selectedPaths, prefs, false, prefs.isGridView(), new VideoAdapter.OnVideoAction() {
