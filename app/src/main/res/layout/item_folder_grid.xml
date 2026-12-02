@@ -5,7 +5,7 @@
     android:layout_height="wrap_content"
     android:layout_margin="6dp"
     android:background="@drawable/bg_card_dark"
-    android:foreground="?attr/selectableItemBackground"
+    android:foreground="@drawable/bg_row_ripple_gray"
     android:orientation="vertical"
     android:padding="12dp">
 

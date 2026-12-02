@@ -619,8 +619,8 @@ public class MainActivity extends AppCompatActivity {
 
     private void applyChromeInsetsAndPalette() {
         boolean inFolderMode = (navMode == 0 && openFolder != null);
-        int bgColor = inFolderMode ? 0xFF111318 : 0xFF101318;
-        int navBarColor = inFolderMode ? 0xFF111318 : 0xFF161A20;
+        int bgColor = 0xFF101318;
+        int navBarColor = inFolderMode ? 0xFF101318 : 0xFF161A20;
         getWindow().setStatusBarColor(bgColor);
         getWindow().setNavigationBarColor(navBarColor);
         if (mainRoot != null) mainRoot.setBackgroundColor(bgColor);
@@ -642,11 +642,11 @@ public class MainActivity extends AppCompatActivity {
         }
         if (fabResumePill != null && fabResumePill.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
             ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) fabResumePill.getLayoutParams();
-            int targetBottom = inFolderMode
-                    ? lastSysInsets.bottom + UiHelper.dp(this, 16)
-                    : UiHelper.dp(this, 16);
-            if (mlp.bottomMargin != targetBottom) {
+            int targetBottom = lastSysInsets.bottom + UiHelper.dp(this, 84);
+            int targetEnd = UiHelper.dp(this, 16);
+            if (mlp.bottomMargin != targetBottom || mlp.getMarginEnd() != targetEnd) {
                 mlp.bottomMargin = targetBottom;
+                mlp.setMarginEnd(targetEnd);
                 fabResumePill.setLayoutParams(mlp);
             }
         }
@@ -1463,16 +1463,19 @@ public class MainActivity extends AppCompatActivity {
         UiHelper.addSheetRow(this, c, bs, R.drawable.ic_playlist, "Add all to playlist", null, false, () -> promptAddToPlaylist(f.videos));
         UiHelper.addSheetRow(this, c, bs, R.drawable.ic_vault, "Move to Private Folder", null, false, () -> {
             if (!vaultManager.hasPin()) { startActivity(new Intent(this, VaultActivity.class)); return; }
-            AlertDialog waitDlg = showWaitDialog("Locking Folder", "Moving items to Private Folder...");
-            new Thread(() -> {
-                for (VideoItem vi : f.videos) vaultManager.encryptIntoVault(vi);
-                runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed()) return;
-                    if (waitDlg.isShowing()) waitDlg.dismiss();
-                    markLibraryDirty();
-                    loadVideos(false);
-                });
-            }).start();
+            String label = f.name == null ? "this folder" : f.name;
+            confirmMoveToVault("Move all " + f.videos.size() + " item(s) in \"" + label + "\" to Private Folder?", () -> {
+                AlertDialog waitDlg = showWaitDialog("Locking Folder", "Moving items to Private Folder...");
+                new Thread(() -> {
+                    for (VideoItem vi : f.videos) vaultManager.encryptIntoVault(vi);
+                    runOnUiThread(() -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        if (waitDlg.isShowing()) waitDlg.dismiss();
+                        markLibraryDirty();
+                        loadVideos(false);
+                    });
+                }).start();
+            });
         });
         UiHelper.addSheetRow(this, c, bs, R.drawable.ic_hide, "Hide folder", null, false, () -> {
             prefs.excludeFolder(f.name);
@@ -1497,6 +1500,16 @@ public class MainActivity extends AppCompatActivity {
                 })
                 .setNegativeButton("Cancel", null)));
         bs.show();
+    }
+
+    private void confirmMoveToVault(String message, Runnable onConfirm) {
+        UiHelper.showDialog(UiHelper.dialogBuilder(this)
+                .setTitle("Move to Vault")
+                .setMessage(message)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Move to Vault", (d, w) -> {
+                    if (onConfirm != null) onConfirm.run();
+                }));
     }
 
     private AlertDialog showWaitDialog(String title, String message) {
@@ -1575,16 +1588,19 @@ public class MainActivity extends AppCompatActivity {
         }
         UiHelper.addSheetRow(this, c, bs, R.drawable.ic_vault, "Move to Private Folder", null, false, () -> {
             if (!vaultManager.hasPin()) { startActivity(new Intent(this, VaultActivity.class)); return; }
-            AlertDialog waitDlg = showWaitDialog("Locking Media", "Moving to Private Folder...");
-            new Thread(() -> {
-                boolean ok = vaultManager.encryptIntoVault(item);
-                runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed()) return;
-                    if (waitDlg.isShowing()) waitDlg.dismiss();
-                    if (ok) { markLibraryDirty(); loadVideos(false); }
-                    else promptAllFiles();
-                });
-            }).start();
+            String name = item.title == null ? "this video" : item.title;
+            confirmMoveToVault("Move \"" + name + "\" to Private Folder?", () -> {
+                AlertDialog waitDlg = showWaitDialog("Locking Media", "Moving to Private Folder...");
+                new Thread(() -> {
+                    boolean ok = vaultManager.encryptIntoVault(item);
+                    runOnUiThread(() -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        if (waitDlg.isShowing()) waitDlg.dismiss();
+                        if (ok) { markLibraryDirty(); loadVideos(false); }
+                        else promptAllFiles();
+                    });
+                }).start();
+            });
         });
         UiHelper.addSheetRow(this, c, bs, R.drawable.ic_share, "Share", null, false, () -> shareSingleItem(item));
         UiHelper.addSheetRow(this, c, bs, R.drawable.ic_rename, "Rename", null, false, () -> {
@@ -1767,18 +1783,24 @@ public class MainActivity extends AppCompatActivity {
             if (!vaultManager.hasPin()) { startActivity(new Intent(this, VaultActivity.class)); return; }
             ArrayList<VideoItem> targets = getSelectedTargetVideos();
             if (targets.isEmpty()) return;
-            clearSelections();
-            AlertDialog waitDlg = showWaitDialog("Locking Media", "Moving to Private Folder...");
-            new Thread(() -> {
-                for (VideoItem t : targets) vaultManager.encryptIntoVault(t);
-                runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed()) return;
-                    if (waitDlg.isShowing()) waitDlg.dismiss();
-                    markLibraryDirty();
-                    loadVideos(false);
-                });
-            }).start();
+            String msg = !selectedFolderNames.isEmpty()
+                    ? "Move all " + targets.size() + " video(s) from " + selectedFolderNames.size() + " selected folder(s) to Private Folder?"
+                    : "Move " + targets.size() + " selected video(s) to Private Folder?";
+            confirmMoveToVault(msg, () -> {
+                clearSelections();
+                AlertDialog waitDlg = showWaitDialog("Locking Media", "Moving to Private Folder...");
+                new Thread(() -> {
+                    for (VideoItem t : targets) vaultManager.encryptIntoVault(t);
+                    runOnUiThread(() -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        if (waitDlg.isShowing()) waitDlg.dismiss();
+                        markLibraryDirty();
+                        loadVideos(false);
+                    });
+                }).start();
+            });
         });
+
         findViewById(R.id.btnBatchDelete).setOnClickListener(v -> {
             ArrayList<VideoItem> targets = getSelectedTargetVideos();
             if (targets.isEmpty()) return;

@@ -126,10 +126,25 @@ public class VaultActivity extends AppCompatActivity {
         btnConfirmEncrypt.setBackground(btnBg);
 
         findViewById(R.id.btnVaultBack).setOnClickListener(v -> onBackPressed());
-        btnVaultInfo.setOnClickListener(v -> UiHelper.showDialog(UiHelper.dialogBuilder(this)
-                .setTitle("Private Folder")
-                .setMessage("Media files here are encrypted with AES-256 and hidden from all gallery apps.")
-                .setPositiveButton("OK", null)));
+        btnVaultInfo.setOnClickListener(v -> {
+            boolean hasBio = false;
+            try {
+                hasBio = BiometricManager.from(this).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) == BiometricManager.BIOMETRIC_SUCCESS;
+            } catch (Exception ignored) {}
+            AlertDialog.Builder dlg = UiHelper.dialogBuilder(this)
+                    .setTitle("Private Folder")
+                    .setMessage("Media files here are encrypted with AES-256 and hidden from all gallery apps.");
+            if (hasBio) {
+                boolean enabled = prefs.isVaultBiometricEnabled();
+                dlg.setNeutralButton(enabled ? "Disable Biometric" : "Enable Biometric", (d, w) -> {
+                    boolean next = !enabled;
+                    prefs.setVaultBiometricEnabled(next);
+                    Toast.makeText(this, next ? "Vault biometric unlock enabled" : "Vault biometric unlock disabled", Toast.LENGTH_SHORT).show();
+                });
+            }
+            dlg.setPositiveButton("OK", null);
+            UiHelper.showDialog(dlg);
+        });
         btnForgotPin.setOnClickListener(v -> UiHelper.showDialog(UiHelper.dialogBuilder(this)
                 .setTitle("Reset PIN")
                 .setMessage("Verify with biometrics to set a new PIN.")
@@ -198,9 +213,10 @@ public class VaultActivity extends AppCompatActivity {
         } else {
             pinMode = "unlock";
             tvPinPrompt.setText("Enter your PIN");
-            btnBiometricPin.setVisibility(hasBiometric ? View.VISIBLE : View.GONE);
+            boolean bioAllowed = hasBiometric && prefs.isVaultBiometricEnabled();
+            btnBiometricPin.setVisibility(bioAllowed ? View.VISIBLE : View.GONE);
             btnForgotPin.setVisibility(hasBiometric ? View.VISIBLE : View.GONE);
-            if (hasBiometric) tryBiometric(false);
+            if (bioAllowed) tryBiometric(false);
         }
         updateBoxes();
         pinHandler.postDelayed(cursorBlinkRunnable, 520L);

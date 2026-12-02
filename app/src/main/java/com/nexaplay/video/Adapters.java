@@ -65,10 +65,7 @@ class FolderAdapter extends RecyclerView.Adapter<FolderAdapter.VH> {
 
     @NonNull @Override public VH onCreateViewHolder(@NonNull ViewGroup p, int vt) {
         if (selectableBgResId == 0) {
-            android.util.TypedValue tv = new android.util.TypedValue();
-            if (p.getContext().getTheme().resolveAttribute(android.R.attr.selectableItemBackground, tv, true)) {
-                selectableBgResId = tv.resourceId;
-            }
+            selectableBgResId = R.drawable.bg_row_ripple_gray;
         }
         int layout = isGrid ? R.layout.item_folder_grid : R.layout.item_folder;
         return new VH(LayoutInflater.from(p.getContext()).inflate(layout, p, false));
@@ -284,10 +281,7 @@ class VideoAdapter extends RecyclerView.Adapter<VideoAdapter.VH> {
 
     @NonNull @Override public VH onCreateViewHolder(@NonNull ViewGroup p, int vt) {
         if (selectableBgResId == 0) {
-            android.util.TypedValue tv = new android.util.TypedValue();
-            if (p.getContext().getTheme().resolveAttribute(android.R.attr.selectableItemBackground, tv, true)) {
-                selectableBgResId = tv.resourceId;
-            }
+            selectableBgResId = R.drawable.bg_row_ripple_gray;
         }
         int layout = isGrid ? R.layout.item_video_grid : R.layout.item_video;
         return new VH(LayoutInflater.from(p.getContext()).inflate(layout, p, false));

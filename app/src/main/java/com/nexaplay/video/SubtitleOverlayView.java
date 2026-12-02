@@ -31,7 +31,7 @@ public class SubtitleOverlayView extends AppCompatTextView {
     private Listener listener;
     private String currentRawText = "";
     private boolean hudVisible = false;
-    private int hudBottomClearancePx = 0;
+    private int hudSeekBarTopPx = -1;
 
     private final Handler touchHandler = new Handler(Looper.getMainLooper());
     private ScaleGestureDetector scaleDetector;
@@ -39,7 +39,7 @@ public class SubtitleOverlayView extends AppCompatTextView {
     private boolean isPinching = false;
     private float downRawX = 0f, downRawY = 0f;
     private float startTransX = 0f, startTransY = 0f;
-    private float lastScaledSizeSp = 20f;
+    private float lastScaledSizeSp = 26f;
     private final int touchSlop;
 
     private final Runnable longPressRun = () -> {
@@ -49,7 +49,7 @@ public class SubtitleOverlayView extends AppCompatTextView {
             if (getParent() != null) {
                 getParent().requestDisallowInterceptTouchEvent(true);
             }
-            animate().scaleX(1.03f).scaleY(1.03f).setDuration(90).start();
+            animate().scaleX(1.04f).scaleY(1.04f).setDuration(85).start();
         }
     };
 
@@ -85,7 +85,7 @@ public class SubtitleOverlayView extends AppCompatTextView {
             setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
         }
         setTextColor(Color.WHITE);
-        setShadowLayer(dp(4.2f), 0f, dp(1.4f), 0xEE000000);
+        setShadowLayer(dp(4.8f), 0f, dp(1.5f), 0xEE000000);
 
         scaleDetector = new ScaleGestureDetector(ctx, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
             @Override public boolean onScaleBegin(ScaleGestureDetector detector) {
@@ -95,13 +95,13 @@ public class SubtitleOverlayView extends AppCompatTextView {
                 if (getParent() != null) {
                     getParent().requestDisallowInterceptTouchEvent(true);
                 }
-                lastScaledSizeSp = prefs != null ? prefs.getSubSize() : 20f;
+                lastScaledSizeSp = prefs != null ? prefs.getSubSize() : 26f;
                 return true;
             }
 
             @Override public boolean onScale(ScaleGestureDetector detector) {
                 float factor = detector.getScaleFactor();
-                lastScaledSizeSp = Math.max(12f, Math.min(48f, lastScaledSizeSp * factor));
+                lastScaledSizeSp = Math.max(12f, Math.min(56f, lastScaledSizeSp * factor));
                 int rounded = Math.round(lastScaledSizeSp);
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, rounded);
                 if (prefs != null && prefs.getSubSize() != rounded) {
@@ -114,6 +114,9 @@ public class SubtitleOverlayView extends AppCompatTextView {
 
             @Override public void onScaleEnd(ScaleGestureDetector detector) {
                 isPinching = false;
+                if (getParent() != null) {
+                    getParent().requestDisallowInterceptTouchEvent(false);
+                }
             }
         });
     }
@@ -122,6 +125,30 @@ public class SubtitleOverlayView extends AppCompatTextView {
         this.prefs = prefsManager;
         this.listener = l;
         applyAppearance();
+    }
+
+    private Typeface resolveSubTypeface(int fontIdx) {
+        try {
+            switch (fontIdx) {
+                case 1: {
+                    Typeface t = ResourcesCompat.getFont(getContext(), R.font.outfit);
+                    return t != null ? t : Typeface.SANS_SERIF;
+                }
+                case 2: {
+                    Typeface t = ResourcesCompat.getFont(getContext(), R.font.plus_jakarta_sans);
+                    return t != null ? t : Typeface.SANS_SERIF;
+                }
+                case 3:
+                    return Typeface.SANS_SERIF;
+                case 0:
+                default: {
+                    Typeface t = ResourcesCompat.getFont(getContext(), R.font.roboto);
+                    return t != null ? t : Typeface.SANS_SERIF;
+                }
+            }
+        } catch (Exception e) {
+            return Typeface.SANS_SERIF;
+        }
     }
 
     public void applyAppearance() {
@@ -133,15 +160,21 @@ public class SubtitleOverlayView extends AppCompatTextView {
         int rgb = prefs.getSubColor() & 0x00FFFFFF;
         setTextColor(0xFF000000 | rgb);
 
-        try {
-            Typeface roboto = ResourcesCompat.getFont(getContext(), R.font.roboto);
-            Typeface base = roboto != null ? roboto : Typeface.SANS_SERIF;
-            // Crisp Roboto Bold default per Nexa Player design; keep user bold pref also supported
-            setTypeface(base, Typeface.BOLD);
-        } catch (Exception ignored) {}
+        Typeface base = resolveSubTypeface(prefs.getSubFont());
+        int style = prefs.isSubBold() ? Typeface.BOLD : Typeface.NORMAL;
+        setTypeface(base, style);
 
-        if (prefs.isSubShadowEnabled()) {
-            setShadowLayer(dp(4.2f), 0f, dp(1.4f), 0xEE000000);
+        int outline = prefs.getSubOutlineThickness();
+        if (prefs.isSubShadowEnabled() || outline > 0) {
+            float radiusDp;
+            switch (outline) {
+                case 0: radiusDp = 2.6f; break;
+                case 1: radiusDp = 3.6f; break;
+                case 3: radiusDp = 6.4f; break;
+                case 2:
+                default: radiusDp = 4.8f; break;
+            }
+            setShadowLayer(dp(radiusDp), 0f, dp(1.4f), 0xEE000000);
         } else {
             setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT);
         }
@@ -175,10 +208,10 @@ public class SubtitleOverlayView extends AppCompatTextView {
         }
     }
 
-    public void updateHudClearance(int clearanceFromBottomPx, boolean hudVisible, boolean animate) {
-        boolean changed = (this.hudVisible != hudVisible) || (this.hudBottomClearancePx != clearanceFromBottomPx);
+    public void updateHudClearance(int seekBarTopInParentPx, boolean hudVisible, boolean animate) {
+        boolean changed = (this.hudVisible != hudVisible) || (this.hudSeekBarTopPx != seekBarTopInParentPx);
         this.hudVisible = hudVisible;
-        this.hudBottomClearancePx = Math.max(0, clearanceFromBottomPx);
+        this.hudSeekBarTopPx = seekBarTopInParentPx;
         if (changed || getVisibility() == VISIBLE) {
             post(() -> applyPosition(animate));
         }
@@ -212,9 +245,9 @@ public class SubtitleOverlayView extends AppCompatTextView {
                 ? (yNorm * ph) - (h / 2f)
                 : defaultBottomY;
 
-        if (hudVisible && hudBottomClearancePx > 0) {
-            // Auto-lift clearly above seekbar & wrapped HUD height
-            float clearedBottomY = ph - hudBottomClearancePx - dp(16f) - h;
+        if (hudVisible && hudSeekBarTopPx > 0) {
+            // Auto-lift exact 80 pixels above progress bar top
+            float clearedBottomY = hudSeekBarTopPx - 80f - h;
             if (targetY > clearedBottomY) {
                 targetY = clearedBottomY;
             }
@@ -247,7 +280,8 @@ public class SubtitleOverlayView extends AppCompatTextView {
     public boolean onTouchEvent(MotionEvent event) {
         if (getVisibility() != VISIBLE) return false;
         scaleDetector.onTouchEvent(event);
-        if (isPinching) {
+        if (isPinching || event.getPointerCount() >= 2) {
+            touchHandler.removeCallbacks(longPressRun);
             return true;
         }
 
@@ -260,21 +294,20 @@ public class SubtitleOverlayView extends AppCompatTextView {
                 startTransY = getTranslationY();
                 isDragging = false;
                 touchHandler.removeCallbacks(longPressRun);
-                touchHandler.postDelayed(longPressRun, 340L);
-                // Claim stream while multi-finger pinch or long-press might occur only if multi-pointer or held
+                touchHandler.postDelayed(longPressRun, 260L);
                 return true;
 
             case MotionEvent.ACTION_POINTER_DOWN:
                 touchHandler.removeCallbacks(longPressRun);
+                isDragging = false;
                 return true;
 
             case MotionEvent.ACTION_MOVE:
                 float dx = event.getRawX() - downRawX;
                 float dy = event.getRawY() - downRawY;
                 if (!isDragging) {
-                    if (Math.hypot(dx, dy) > touchSlop) {
+                    if (Math.hypot(dx, dy) > touchSlop * 1.5f) {
                         touchHandler.removeCallbacks(longPressRun);
-                        return false;
                     }
                     return true;
                 }
@@ -296,7 +329,7 @@ public class SubtitleOverlayView extends AppCompatTextView {
                 touchHandler.removeCallbacks(longPressRun);
                 if (isDragging) {
                     isDragging = false;
-                    animate().scaleX(1f).scaleY(1f).setDuration(90).start();
+                    animate().scaleX(1f).scaleY(1f).setDuration(85).start();
                     if (getParent() != null) {
                         getParent().requestDisallowInterceptTouchEvent(false);
                     }
@@ -306,7 +339,7 @@ public class SubtitleOverlayView extends AppCompatTextView {
                 if (action == MotionEvent.ACTION_UP && !isPinching) {
                     float dxUp = event.getRawX() - downRawX;
                     float dyUp = event.getRawY() - downRawY;
-                    if (Math.hypot(dxUp, dyUp) <= touchSlop && listener != null) {
+                    if (Math.hypot(dxUp, dyUp) <= touchSlop * 1.5f && listener != null) {
                         listener.onSubtitleTapped();
                     }
                 }

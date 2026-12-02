@@ -57,8 +57,10 @@ public class PrefsManager {
     public boolean isAudioFocus() { return p.getBoolean("audio_focus", true); }
     public boolean isStereoMono() { return p.getBoolean("mono_audio", false); }
     public boolean isSubAutoLoad() { return p.getBoolean("sub_auto", true); }
-    public int getSubSize() { return p.getInt("sub_size", 20); }
+    public int getSubSize() { return p.getInt("sub_size", 26); }
     public String getSubEncoding() { return p.getString("sub_enc", "UTF-8"); }
+    public int getSubFont() { return p.getInt("sub_font", 0); } // 0=Roboto, 1=Outfit, 2=Plus Jakarta, 3=Sans
+    public void setSubFont(int fontIdx) { p.edit().putInt("sub_font", Math.max(0, Math.min(3, fontIdx))).apply(); }
     public boolean isGestureTap() { return p.getBoolean("g_tap", true); }
     public boolean isGestureDblTap() { return p.getBoolean("g_dbl", true); }
     public boolean isGestureSwipeSeek() { return p.getBoolean("g_seek", true); }
@@ -87,6 +89,8 @@ public class PrefsManager {
     public void setAudioOutputMode(int m) { p.edit().putInt("audio_output_mode", m).apply(); }
     public boolean isStartupFadeEnabled() { return p.getBoolean("startup_fade_in", true); }
     public void setStartupFadeEnabled(boolean v) { p.edit().putBoolean("startup_fade_in", v).apply(); }
+    public int getStartupFadeMs() { return p.getInt("startup_fade_ms", 280); }
+    public void setStartupFadeMs(int ms) { p.edit().putInt("startup_fade_ms", Math.max(80, Math.min(800, ms))).apply(); }
     public boolean isPauseOnNoisy() { return p.getBoolean("pause_on_noisy", true); }
     public boolean isPitchPreserveSpeed() { return p.getBoolean("pitch_preserve", true); }
     public float getLongPressSpeed() { return p.getFloat("long_press_speed", 2.0f); }
@@ -173,7 +177,7 @@ public class PrefsManager {
     public void setSubOutlineThickness(int t) { p.edit().putInt("sub_outline", Math.max(0, Math.min(4, t))).apply(); }
     public boolean isSubShadowEnabled() { return p.getBoolean("sub_shadow", true); }
     public void setSubShadowEnabled(boolean v) { p.edit().putBoolean("sub_shadow", v).apply(); }
-    public boolean isSubBold() { return p.getBoolean("sub_bold", false); }
+    public boolean isSubBold() { return p.getBoolean("sub_bold", true); }
     public void setSubBold(boolean v) { p.edit().putBoolean("sub_bold", v).apply(); }
     public int getSubBottomMargin() { return p.getInt("sub_margin", 36); }
     public void setSubBottomMargin(int m) { p.edit().putInt("sub_margin", Math.max(0, Math.min(180, m))).apply(); }
@@ -185,11 +189,37 @@ public class PrefsManager {
     public void resetSubPosNorm() {
         p.edit().remove("sub_pos_x_norm").remove("sub_pos_y_norm").apply();
     }
-    public void setSubSize(int sp) { p.edit().putInt("sub_size", Math.max(12, Math.min(48, sp))).apply(); }
+    public void setSubSize(int sp) { p.edit().putInt("sub_size", Math.max(12, Math.min(56, sp))).apply(); }
     public boolean isSwAudioDecoder() { return p.getBoolean("sw_audio_decoder", false); }
     public void setSwAudioDecoder(boolean v) { p.edit().putBoolean("sw_audio_decoder", v).apply(); }
-    public String getQuickToolsConfig() { return p.getString("quick_tools_cfg", ""); }
-    public void setQuickToolsConfig(String cfg) { p.edit().putString("quick_tools_cfg", cfg == null ? "" : cfg).apply(); }
+    public String getQuickToolsConfig() { return p.getString("quick_tools_cfg_v2", ""); }
+    public void setQuickToolsConfig(String cfg) { p.edit().putString("quick_tools_cfg_v2", cfg == null ? "" : cfg).apply(); }
+
+    // --- Player Controls Customization (scale + X/Y dp offsets) ---
+    public float getControlScale(String id) {
+        return p.getFloat("ctrl_scale_" + id, 1.0f);
+    }
+    public int getControlOffsetX(String id) {
+        return p.getInt("ctrl_offx_" + id, 0);
+    }
+    public int getControlOffsetY(String id) {
+        return p.getInt("ctrl_offy_" + id, 0);
+    }
+    public void setControlTransform(String id, float scale, int offXdp, int offYdp) {
+        p.edit()
+                .putFloat("ctrl_scale_" + id, Math.max(0.70f, Math.min(1.50f, scale)))
+                .putInt("ctrl_offx_" + id, Math.max(-100, Math.min(100, offXdp)))
+                .putInt("ctrl_offy_" + id, Math.max(-120, Math.min(80, offYdp)))
+                .apply();
+    }
+    public void resetAllControlTransforms() {
+        String[] ids = {"seekbar", "play_pause", "next", "prev", "lock", "aspect", "pip"};
+        SharedPreferences.Editor ed = p.edit();
+        for (String id : ids) {
+            ed.remove("ctrl_scale_" + id).remove("ctrl_offx_" + id).remove("ctrl_offy_" + id);
+        }
+        ed.apply();
+    }
 
     // --- Video Adjustments & Deinterlace & Per-File Overrides ---
     public float getVideoBrightness() { return p.getFloat("vf_bright", 1.0f); }
@@ -227,6 +257,8 @@ public class PrefsManager {
     // --- Privacy, Sleep, Library Filters ---
     public boolean isAppLockEnabled() { return p.getBoolean("app_lock_enabled", false); }
     public void setAppLockEnabled(boolean v) { p.edit().putBoolean("app_lock_enabled", v).apply(); }
+    public boolean isVaultBiometricEnabled() { return p.getBoolean("vault_bio_enabled", false); }
+    public void setVaultBiometricEnabled(boolean v) { p.edit().putBoolean("vault_bio_enabled", v).apply(); }
     public boolean isKidLockDefault() { return p.getBoolean("kid_lock_def", false); }
     public int getSleepTimerAction() { return p.getInt("sleep_action", 0); } // 0 Pause, 1 Pause & Close
     public void setSleepTimerAction(int a) { p.edit().putInt("sleep_action", a).apply(); }

@@ -38,6 +38,8 @@ final class PlayerDialogsHelper {
         void showHud(String msg);
         void applyEqualizer(MediaPlayer.Equalizer eq, int presetIdx);
         void onSubtitleStyleChanged();
+        void onSubtitlePreviewChanged();
+        void onControlsLayoutChanged();
         void onVideoFilterChanged();
         void onVideoRotationChanged(int degrees);
         void scheduleSleepTimer(long delayMs, boolean atEndOfVideo, boolean atEndOfQueue);
@@ -694,26 +696,109 @@ final class PlayerDialogsHelper {
         PrefsManager prefs = host.getPrefs();
         int accent = prefs.getAccentColor();
         BottomSheetDialog bs = new BottomSheetDialog(act);
-        LinearLayout root = createSheetRoot(act, "Subtitle Appearance");
+        LinearLayout root = createSheetRoot(act, "Subtitle Appearance & Font");
         MaxHeightScrollView scroll = new MaxHeightScrollView(act);
-        scroll.setMaxHeightFraction(0.55f);
+        scroll.setMaxHeightFraction(0.56f);
         LinearLayout body = new LinearLayout(act);
         body.setOrientation(LinearLayout.VERTICAL);
 
         final boolean[] dirty = {false};
 
-        // Size
-        addChoiceRow(act, body, "Font Size", new String[]{"Small (14)", "Medium (20)", "Large (26)", "Extra Large (32)"},
-                new int[]{14, 20, 26, 32}, prefs.getSubSize(), accent, val -> {
-                    prefs.raw().edit().putInt("sub_size", val).apply();
+        // Font Family
+        addChoiceRow(act, body, "Font Style",
+                new String[]{"Roboto", "Outfit", "Plus Jakarta", "System"},
+                new int[]{0, 1, 2, 3}, prefs.getSubFont(), accent, val -> {
+                    prefs.setSubFont(val);
                     dirty[0] = true;
+                    host.onSubtitlePreviewChanged();
                 });
+
+        // Continuous Size Slider (12sp - 56sp) + Quick Chips
+        TextView sizeLbl = new TextView(act);
+        sizeLbl.setText("Font Size: " + prefs.getSubSize() + " sp");
+        sizeLbl.setTextColor(0xFF8E94A3);
+        sizeLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        sizeLbl.setPadding(UiHelper.dp(act, 4), UiHelper.dp(act, 8), UiHelper.dp(act, 4), UiHelper.dp(act, 2));
+        body.addView(sizeLbl);
+
+        LinearLayout sizeSliderRow = new LinearLayout(act);
+        sizeSliderRow.setOrientation(LinearLayout.HORIZONTAL);
+        sizeSliderRow.setGravity(Gravity.CENTER_VERTICAL);
+        sizeSliderRow.setPadding(UiHelper.dp(act, 4), 0, UiHelper.dp(act, 4), UiHelper.dp(act, 4));
+        SeekBar sbSize = new SeekBar(act);
+        sbSize.setMax(44); // 12sp .. 56sp
+        sbSize.setProgress(Math.max(0, Math.min(44, prefs.getSubSize() - 12)));
+        sbSize.setProgressTintList(ColorStateList.valueOf(accent));
+        sbSize.setThumbTintList(ColorStateList.valueOf(0xFFF1F2F6));
+        sizeSliderRow.addView(sbSize, new LinearLayout.LayoutParams(0, UiHelper.dp(act, 36), 1f));
+        TextView tvSizeVal = new TextView(act);
+        tvSizeVal.setText(prefs.getSubSize() + "sp");
+        tvSizeVal.setTextColor(0xFF65A3FF);
+        tvSizeVal.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        tvSizeVal.setTypeface(Typeface.DEFAULT_BOLD);
+        tvSizeVal.setGravity(Gravity.END);
+        sizeSliderRow.addView(tvSizeVal, new LinearLayout.LayoutParams(UiHelper.dp(act, 48), ViewGroup.LayoutParams.WRAP_CONTENT));
+        body.addView(sizeSliderRow);
+
+        LinearLayout quickSizeRow = new LinearLayout(act);
+        quickSizeRow.setOrientation(LinearLayout.HORIZONTAL);
+        quickSizeRow.setPadding(UiHelper.dp(act, 4), 0, UiHelper.dp(act, 4), UiHelper.dp(act, 4));
+        int[] quickSp = {18, 26, 34, 42};
+        TextView[] quickChips = new TextView[quickSp.length];
+        Runnable syncSizeChips = () -> {
+            int curSp = prefs.getSubSize();
+            sizeLbl.setText("Font Size: " + curSp + " sp");
+            tvSizeVal.setText(curSp + "sp");
+            for (int i = 0; i < quickSp.length; i++) {
+                boolean active = quickSp[i] == curSp;
+                if (active) {
+                    GradientDrawable gd = new GradientDrawable();
+                    gd.setColor(accent);
+                    gd.setCornerRadius(UiHelper.dp(act, 16));
+                    quickChips[i].setBackground(gd);
+                } else {
+                    quickChips[i].setBackgroundResource(R.drawable.bg_chip_pill);
+                }
+            }
+        };
+        for (int i = 0; i < quickSp.length; i++) {
+            final int spVal = quickSp[i];
+            TextView chip = makeChip(act, spVal + "sp", prefs.getSubSize() == spVal, accent);
+            chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            quickChips[i] = chip;
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, UiHelper.dp(act, 32), 1f);
+            if (i < quickSp.length - 1) clp.setMarginEnd(UiHelper.dp(act, 6));
+            chip.setOnClickListener(v -> {
+                prefs.setSubSize(spVal);
+                sbSize.setProgress(spVal - 12);
+                dirty[0] = true;
+                syncSizeChips.run();
+                host.onSubtitlePreviewChanged();
+            });
+            quickSizeRow.addView(chip, clp);
+        }
+        body.addView(quickSizeRow);
+        syncSizeChips.run();
+
+        sbSize.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar seekBar, int p, boolean fromUser) {
+                if (!fromUser) return;
+                int spVal = 12 + p;
+                prefs.setSubSize(spVal);
+                dirty[0] = true;
+                syncSizeChips.run();
+                host.onSubtitlePreviewChanged();
+            }
+            @Override public void onStartTrackingTouch(SeekBar seekBar) {}
+            @Override public void onStopTrackingTouch(SeekBar seekBar) {}
+        });
 
         // Color
         addChoiceRow(act, body, "Text Color", new String[]{"White", "Yellow", "Cyan", "Green"},
                 new int[]{0xFFFFFF, 0xFFE600, 0x38BDF8, 0x4ADE80}, prefs.getSubColor(), accent, val -> {
                     prefs.setSubColor(val);
                     dirty[0] = true;
+                    host.onSubtitlePreviewChanged();
                 });
 
         // Background opacity
@@ -721,175 +806,300 @@ final class PlayerDialogsHelper {
                 new int[]{0, 80, 140, 215}, prefs.getSubBgOpacity(), accent, val -> {
                     prefs.setSubBgOpacity(val);
                     dirty[0] = true;
+                    host.onSubtitlePreviewChanged();
                 });
 
         // Outline thickness
-        addChoiceRow(act, body, "Outline", new String[]{"None", "Thin", "Normal", "Thick"},
+        addChoiceRow(act, body, "Outline / Glow", new String[]{"None", "Thin", "Normal", "Thick"},
                 new int[]{0, 1, 2, 3}, prefs.getSubOutlineThickness(), accent, val -> {
                     prefs.setSubOutlineThickness(val);
                     dirty[0] = true;
+                    host.onSubtitlePreviewChanged();
                 });
 
         // Bottom margin
-        addChoiceRow(act, body, "Bottom Margin", new String[]{"Low (16)", "Standard (36)", "High (72)", "Top-Mid (120)"},
+        addChoiceRow(act, body, "Default Margin", new String[]{"Low (16)", "Standard (36)", "High (72)", "Top-Mid (120)"},
                 new int[]{16, 36, 72, 120}, prefs.getSubBottomMargin(), accent, val -> {
                     prefs.setSubBottomMargin(val);
                     dirty[0] = true;
+                    host.onSubtitlePreviewChanged();
                 });
 
         CheckBox cbBold = makeCheck(act, "Bold Text", prefs.isSubBold(), accent, chk -> {
             prefs.setSubBold(chk);
             dirty[0] = true;
+            host.onSubtitlePreviewChanged();
         });
         body.addView(cbBold);
 
         CheckBox cbShadow = makeCheck(act, "Drop Shadow", prefs.isSubShadowEnabled(), accent, chk -> {
             prefs.setSubShadowEnabled(chk);
             dirty[0] = true;
+            host.onSubtitlePreviewChanged();
         });
         body.addView(cbShadow);
 
-        TextView btnApply = makeChip(act, "Apply Subtitle Style", true, accent);
-        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, UiHelper.dp(act, 38));
-        alp.topMargin = UiHelper.dp(act, 8);
-        btnApply.setOnClickListener(v -> {
-            bs.dismiss();
-            if (dirty[0]) host.onSubtitleStyleChanged();
+        TextView tip = new TextView(act);
+        tip.setText("Tip: Long-press any caption on screen to drag it, or pinch with 2 fingers to resize.");
+        tip.setTextColor(0xFF8E94A3);
+        tip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        tip.setPadding(UiHelper.dp(act, 4), UiHelper.dp(act, 4), UiHelper.dp(act, 4), UiHelper.dp(act, 4));
+        body.addView(tip);
+
+        LinearLayout btnRow = new LinearLayout(act);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT);
+        blp.topMargin = UiHelper.dp(act, 8);
+
+        TextView btnResetPos = makeChip(act, "Reset Pos", false, accent);
+        btnResetPos.setOnClickListener(v -> {
+            prefs.resetSubPosNorm();
+            dirty[0] = true;
+            host.onSubtitlePreviewChanged();
+            host.showHud("Subtitle position reset");
         });
-        body.addView(btnApply, alp);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(0, UiHelper.dp(act, 38), 1f);
+        rlp.setMarginEnd(UiHelper.dp(act, 8));
+        btnRow.addView(btnResetPos, rlp);
+
+        TextView btnApply = makeChip(act, "Done", true, accent);
+        btnApply.setOnClickListener(v -> bs.dismiss());
+        btnRow.addView(btnApply, new LinearLayout.LayoutParams(0, UiHelper.dp(act, 38), 1.5f));
+        body.addView(btnRow, blp);
 
         scroll.addView(body);
         root.addView(scroll);
         bs.setContentView(root);
         UiHelper.setupCompactPlayerSheet(bs);
-        bs.setOnDismissListener(d -> host.endModal(token));
+        bs.setOnDismissListener(d -> {
+            if (dirty[0]) host.onSubtitleStyleChanged();
+            host.endModal(token);
+        });
         bs.show();
     }
 
-    static void showBookmarksAndChaptersSheet(PlayerActivity act, Host host) {
+    static void showCustomizeControlsLayoutSheet(PlayerActivity act, Host host) {
         final int token = host.beginModal();
-        VideoItem item = host.getCurrentItem();
-        PrefsManager prefs = host.getPrefs();
-        MediaPlayer mp = host.getMediaPlayer();
-        int accent = prefs.getAccentColor();
+        showCustomizeControlsSheet(act, host.getPrefs(), host::onControlsLayoutChanged, () -> host.endModal(token));
+    }
 
+    static void showCustomizeControlsSheet(android.app.Activity act, PrefsManager prefs, Runnable onChanged, Runnable onDismiss) {
+        int accent = prefs.getAccentColor();
         BottomSheetDialog bs = new BottomSheetDialog(act);
-        LinearLayout root = createSheetRoot(act, "Bookmarks & Chapters");
+        LinearLayout root = new LinearLayout(act);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundResource(R.drawable.bg_sheet_dark);
+        root.setPadding(UiHelper.dp(act, 14), UiHelper.dp(act, 10), UiHelper.dp(act, 14), UiHelper.dp(act, 12));
+
+        View handle = new View(act);
+        handle.setBackgroundColor(0xFF2A2E3B);
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(UiHelper.dp(act, 34), UiHelper.dp(act, 3.5f));
+        hlp.gravity = Gravity.CENTER_HORIZONTAL;
+        root.addView(handle, hlp);
+
+        TextView tvTitle = new TextView(act);
+        tvTitle.setText("Customize Controls (Size & Position)");
+        tvTitle.setTextColor(0xFFF1F3F7);
+        tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
+        tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        tvTitle.setPadding(0, UiHelper.dp(act, 8), 0, UiHelper.dp(act, 6));
+        root.addView(tvTitle);
+
         MaxHeightScrollView scroll = new MaxHeightScrollView(act);
-        scroll.setMaxHeightFraction(0.42f);
+        scroll.setMaxHeightFraction(0.54f);
         LinearLayout body = new LinearLayout(act);
         body.setOrientation(LinearLayout.VERTICAL);
 
-        if (item != null && !item.isVaultItem && item.path != null) {
-            TextView btnAddBm = makeChip(act, "+ Add Bookmark at " + host.formatTime(host.getCurrentPositionMs()), true, accent);
-            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, UiHelper.dp(act, 44));
-            blp.bottomMargin = UiHelper.dp(act, 12);
-            btnAddBm.setOnClickListener(v -> {
-                long posNow = host.getCurrentPositionMs();
-                EditText et = UiHelper.styledInput(act, "Bookmark label", "Scene " + host.formatTime(posNow));
-                UiHelper.showDialog(UiHelper.dialogBuilder(act)
-                        .setTitle("Add Bookmark")
-                        .setView(UiHelper.wrapDialogInput(act, et))
-                        .setPositiveButton("Save", (d, w) -> {
-                            prefs.addBookmark(item.path, posNow, et.getText().toString().trim());
-                            bs.dismiss();
-                            showBookmarksAndChaptersSheet(act, host);
-                        })
-                        .setNegativeButton("Cancel", null));
-            });
-            body.addView(btnAddBm, blp);
+        final String[] keys = {"seekbar", "play_pause", "next", "prev", "lock", "aspect", "pip"};
+        final String[] labels = {"Progress Bar", "Play/Pause", "Next", "Previous", "Lock", "Aspect Ratio", "PiP"};
+        final int[] selectedIdx = {0};
 
-            ArrayList<BookmarkItem> bookmarks = prefs.getBookmarks(item.path);
-            if (!bookmarks.isEmpty()) {
-                TextView bh = new TextView(act);
-                bh.setText("SAVED BOOKMARKS");
-                bh.setTextColor(0xFF777B87);
-                bh.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
-                bh.setTypeface(Typeface.DEFAULT_BOLD);
-                body.addView(bh);
+        TextView tvPick = new TextView(act);
+        tvPick.setText("Select Control");
+        tvPick.setTextColor(0xFF8E94A3);
+        tvPick.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        tvPick.setPadding(UiHelper.dp(act, 4), UiHelper.dp(act, 2), UiHelper.dp(act, 4), UiHelper.dp(act, 6));
+        body.addView(tvPick);
 
-                for (int i = 0; i < bookmarks.size(); i++) {
-                    final int idx = i;
-                    BookmarkItem bm = bookmarks.get(i);
-                    LinearLayout row = new LinearLayout(act);
-                    row.setOrientation(LinearLayout.HORIZONTAL);
-                    row.setGravity(Gravity.CENTER_VERTICAL);
-                    row.setMinimumHeight(UiHelper.dp(act, 48));
-                    row.setPadding(UiHelper.dp(act, 6), UiHelper.dp(act, 6), UiHelper.dp(act, 6), UiHelper.dp(act, 6));
+        android.widget.HorizontalScrollView hsv = new android.widget.HorizontalScrollView(act);
+        hsv.setHorizontalScrollBarEnabled(false);
+        LinearLayout chipRow = new LinearLayout(act);
+        chipRow.setOrientation(LinearLayout.HORIZONTAL);
+        TextView[] chips = new TextView[keys.length];
 
-                    TextView tv = new TextView(act);
-                    tv.setText(host.formatTime(bm.positionMs) + "  •  " + bm.label);
-                    tv.setTextColor(0xFFF1F2F6);
-                    tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
-                    tv.setOnClickListener(v -> {
-                        bs.dismiss();
-                        host.seekImmediate(bm.positionMs);
-                    });
-                    row.addView(tv, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView tvScale = new TextView(act);
+        tvScale.setTextColor(0xFFF1F3F7);
+        tvScale.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        SeekBar sbScale = new SeekBar(act);
+        sbScale.setMax(80); // 70% .. 150%
+        sbScale.setProgressTintList(ColorStateList.valueOf(accent));
+        sbScale.setThumbTintList(ColorStateList.valueOf(0xFFF1F2F6));
 
-                    TextView btnDel = new TextView(act);
-                    btnDel.setText("✕");
-                    btnDel.setTextColor(0xFFF04444);
-                    btnDel.setPadding(UiHelper.dp(act, 10), UiHelper.dp(act, 6), UiHelper.dp(act, 6), UiHelper.dp(act, 6));
-                    btnDel.setOnClickListener(v -> {
-                        prefs.removeBookmark(item.path, idx);
-                        bs.dismiss();
-                        showBookmarksAndChaptersSheet(act, host);
-                    });
-                    row.addView(btnDel);
-                    body.addView(row);
+        TextView tvOffX = new TextView(act);
+        tvOffX.setTextColor(0xFFF1F3F7);
+        tvOffX.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        SeekBar sbOffX = new SeekBar(act);
+        sbOffX.setMax(200); // -100dp .. +100dp
+        sbOffX.setProgressTintList(ColorStateList.valueOf(accent));
+        sbOffX.setThumbTintList(ColorStateList.valueOf(0xFFF1F2F6));
+
+        TextView tvOffY = new TextView(act);
+        tvOffY.setTextColor(0xFFF1F3F7);
+        tvOffY.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        SeekBar sbOffY = new SeekBar(act);
+        sbOffY.setMax(200); // -120dp .. +80dp
+        sbOffY.setProgressTintList(ColorStateList.valueOf(accent));
+        sbOffY.setThumbTintList(ColorStateList.valueOf(0xFFF1F2F6));
+
+        final boolean[] programmaticSync = {false};
+        Runnable loadControlIntoSliders = () -> {
+            programmaticSync[0] = true;
+            String k = keys[selectedIdx[0]];
+            float s = prefs.getControlScale(k);
+            int dx = prefs.getControlOffsetX(k);
+            int dy = prefs.getControlOffsetY(k);
+
+            int pct = Math.max(70, Math.min(150, Math.round(s * 100f)));
+            sbScale.setProgress(pct - 70);
+            tvScale.setText("Button / Bar Size: " + pct + "%");
+
+            sbOffX.setProgress(Math.max(0, Math.min(200, dx + 100)));
+            tvOffX.setText("Horizontal Offset (X): " + (dx > 0 ? "+" : "") + dx + " dp");
+
+            sbOffY.setProgress(Math.max(0, Math.min(200, dy + 120)));
+            tvOffY.setText("Vertical Offset (Y): " + (dy > 0 ? "+" : "") + dy + " dp");
+
+            for (int i = 0; i < chips.length; i++) {
+                boolean active = i == selectedIdx[0];
+                if (active) {
+                    GradientDrawable gd = new GradientDrawable();
+                    gd.setColor(accent);
+                    gd.setCornerRadius(UiHelper.dp(act, 16));
+                    chips[i].setBackground(gd);
+                } else {
+                    chips[i].setBackgroundResource(R.drawable.bg_chip_pill);
                 }
             }
-        }
+            programmaticSync[0] = false;
+        };
 
-        // Embedded Chapters
-        MediaPlayer.Chapter[] chapters = null;
-        if (mp != null) {
-            try { chapters = mp.getChapters(-1); } catch (Exception ignored) {}
+        for (int i = 0; i < keys.length; i++) {
+            final int idx = i;
+            TextView c = new TextView(act);
+            c.setText(labels[i]);
+            c.setTextColor(0xFFF1F3F7);
+            c.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+            c.setTypeface(Typeface.DEFAULT_BOLD);
+            c.setGravity(Gravity.CENTER);
+            c.setPadding(UiHelper.dp(act, 12), 0, UiHelper.dp(act, 12), 0);
+            c.setBackgroundResource(R.drawable.bg_chip_pill);
+            chips[i] = c;
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, UiHelper.dp(act, 34));
+            clp.setMarginEnd(UiHelper.dp(act, 6));
+            c.setOnClickListener(v -> {
+                selectedIdx[0] = idx;
+                loadControlIntoSliders.run();
+            });
+            chipRow.addView(c, clp);
         }
-        if (chapters != null && chapters.length > 0) {
-            TextView ch = new TextView(act);
-            ch.setText("EMBEDDED CHAPTERS");
-            ch.setTextColor(0xFF777B87);
-            ch.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
-            ch.setTypeface(Typeface.DEFAULT_BOLD);
-            ch.setPadding(0, UiHelper.dp(act, 10), 0, UiHelper.dp(act, 4));
-            body.addView(ch);
+        hsv.addView(chipRow);
+        body.addView(hsv);
 
-            for (int i = 0; i < chapters.length; i++) {
-                final int chIdx = i;
-                MediaPlayer.Chapter chap = chapters[i];
-                String cname = chap.name != null && !chap.name.trim().isEmpty() ? chap.name.trim() : ("Chapter " + (i + 1));
-                TextView tv = new TextView(act);
-                tv.setText(host.formatTime(chap.timeOffset) + "  •  " + cname);
-                tv.setTextColor(0xFFF1F2F6);
-                tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
-                tv.setMinimumHeight(UiHelper.dp(act, 44));
-                tv.setGravity(Gravity.CENTER_VERTICAL);
-                tv.setPadding(UiHelper.dp(act, 6), UiHelper.dp(act, 6), UiHelper.dp(act, 6), UiHelper.dp(act, 6));
-                tv.setOnClickListener(v -> {
-                    bs.dismiss();
-                    try {
-                        if (mp != null) mp.setChapter(chIdx);
-                        host.showHud(cname);
-                    } catch (Exception ignored) {}
-                });
-                body.addView(tv);
+        Runnable pushTransform = () -> {
+            if (programmaticSync[0]) return;
+            String k = keys[selectedIdx[0]];
+            float s = (70 + sbScale.getProgress()) / 100f;
+            int dx = sbOffX.getProgress() - 100;
+            int dy = sbOffY.getProgress() - 120;
+            tvScale.setText("Button / Bar Size: " + Math.round(s * 100f) + "%");
+            tvOffX.setText("Horizontal Offset (X): " + (dx > 0 ? "+" : "") + dx + " dp");
+            tvOffY.setText("Vertical Offset (Y): " + (dy > 0 ? "+" : "") + dy + " dp");
+            prefs.setControlTransform(k, s, dx, dy);
+            if (onChanged != null) onChanged.run();
+        };
+
+        SeekBar.OnSeekBarChangeListener sliderListener = new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
+                if (fromUser) pushTransform.run();
             }
-        } else if (body.getChildCount() <= 1) {
-            TextView empty = new TextView(act);
-            empty.setText("No embedded chapters or saved bookmarks yet.");
-            empty.setTextColor(0xFFA1A3AD);
-            empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-            empty.setPadding(UiHelper.dp(act, 6), UiHelper.dp(act, 10), UiHelper.dp(act, 6), UiHelper.dp(act, 10));
-            body.addView(empty);
-        }
+            @Override public void onStartTrackingTouch(SeekBar s) {}
+            @Override public void onStopTrackingTouch(SeekBar s) {}
+        };
+        sbScale.setOnSeekBarChangeListener(sliderListener);
+        sbOffX.setOnSeekBarChangeListener(sliderListener);
+        sbOffY.setOnSeekBarChangeListener(sliderListener);
 
+        LinearLayout.LayoutParams lblLp = new LinearLayout.LayoutParams(-1, -2);
+        lblLp.topMargin = UiHelper.dp(act, 10);
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(-1, UiHelper.dp(act, 34));
+        body.addView(tvScale, lblLp);
+        body.addView(sbScale, barLp);
+        body.addView(tvOffX, lblLp);
+        body.addView(sbOffX, barLp);
+        body.addView(tvOffY, lblLp);
+        body.addView(sbOffY, barLp);
+
+        loadControlIntoSliders.run();
+
+        LinearLayout btnRow = new LinearLayout(act);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rowLp.topMargin = UiHelper.dp(act, 10);
+
+        TextView btnResetOne = new TextView(act);
+        btnResetOne.setText("Reset Item");
+        btnResetOne.setTextColor(0xFFF1F3F7);
+        btnResetOne.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        btnResetOne.setTypeface(Typeface.DEFAULT_BOLD);
+        btnResetOne.setGravity(Gravity.CENTER);
+        btnResetOne.setBackgroundResource(R.drawable.bg_chip_pill);
+        btnResetOne.setOnClickListener(v -> {
+            prefs.setControlTransform(keys[selectedIdx[0]], 1.0f, 0, 0);
+            loadControlIntoSliders.run();
+            if (onChanged != null) onChanged.run();
+        });
+        LinearLayout.LayoutParams b1 = new LinearLayout.LayoutParams(0, UiHelper.dp(act, 38), 1f);
+        b1.setMarginEnd(UiHelper.dp(act, 6));
+        btnRow.addView(btnResetOne, b1);
+
+        TextView btnResetAll = new TextView(act);
+        btnResetAll.setText("Reset All");
+        btnResetAll.setTextColor(0xFFF1F3F7);
+        btnResetAll.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        btnResetAll.setTypeface(Typeface.DEFAULT_BOLD);
+        btnResetAll.setGravity(Gravity.CENTER);
+        btnResetAll.setBackgroundResource(R.drawable.bg_chip_pill);
+        btnResetAll.setOnClickListener(v -> {
+            prefs.resetAllControlTransforms();
+            loadControlIntoSliders.run();
+            if (onChanged != null) onChanged.run();
+        });
+        LinearLayout.LayoutParams b2 = new LinearLayout.LayoutParams(0, UiHelper.dp(act, 38), 1f);
+        b2.setMarginEnd(UiHelper.dp(act, 6));
+        btnRow.addView(btnResetAll, b2);
+
+        TextView btnDone = new TextView(act);
+        btnDone.setText("Done");
+        btnDone.setTextColor(0xFFF1F3F7);
+        btnDone.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        btnDone.setTypeface(Typeface.DEFAULT_BOLD);
+        btnDone.setGravity(Gravity.CENTER);
+        GradientDrawable doneBg = new GradientDrawable();
+        doneBg.setColor(accent);
+        doneBg.setCornerRadius(UiHelper.dp(act, 16));
+        btnDone.setBackground(doneBg);
+        btnDone.setOnClickListener(v -> bs.dismiss());
+        btnRow.addView(btnDone, new LinearLayout.LayoutParams(0, UiHelper.dp(act, 38), 1.2f));
+
+        body.addView(btnRow, rowLp);
         scroll.addView(body);
         root.addView(scroll);
         bs.setContentView(root);
         UiHelper.setupCompactPlayerSheet(bs);
-        bs.setOnDismissListener(d -> host.endModal(token));
+        bs.setOnDismissListener(d -> {
+            if (onDismiss != null) onDismiss.run();
+        });
         bs.show();
     }
 

@@ -36,8 +36,6 @@ final class PlayerOverlayHelper {
         void onScreenshotClicked();
         void onNightModeClicked();
         void onMirrorClicked();
-        void onAbLoopClicked();
-        void onFrameStepClicked();
         void onQueueClicked();
         void onShareClicked();
         void onAddToPlaylistClicked();
@@ -48,7 +46,6 @@ final class PlayerOverlayHelper {
         boolean isMutedActive();
         boolean isNightModeActive();
         boolean isMirroredActive();
-        boolean isAbLoopActive();
         boolean isVideoDisplayEnabled();
         void setVideoDisplayEnabled(boolean enabled);
         boolean areShortcutsEnabled();
@@ -60,6 +57,9 @@ final class PlayerOverlayHelper {
         void onToggleSwAudioDecoder(boolean enabled);
         void onToggleStereoMono();
         void openExternalAudioPicker();
+
+        int getActiveDecoderMode();
+        void onDecoderSelected(int mode, boolean fileOnly);
 
         @Nullable String getExternalSubtitleName();
         boolean isUsingExternalSubtitle();
@@ -85,19 +85,16 @@ final class PlayerOverlayHelper {
     }
 
     private static final List<QuickToolDef> DEFAULT_TOOLS = Arrays.asList(
-            new QuickToolDef("eq", "Equalizer", R.drawable.ic_eq_bars, true),
-            new QuickToolDef("speed", "Speed", R.drawable.ic_speed, true),
-            new QuickToolDef("bgplay", "Background Play", R.drawable.ic_headphone, true),
-            new QuickToolDef("mute", "Mute Audio", R.drawable.ic_volume, true),
             new QuickToolDef("rotate", "Rotate Screen", R.drawable.ic_rotate, true),
+            new QuickToolDef("mute", "Mute Audio", R.drawable.ic_volume, true),
+            new QuickToolDef("bgplay", "Background Play", R.drawable.ic_headphone, true),
+            new QuickToolDef("speed", "Speed", R.drawable.ic_speed, true),
+            new QuickToolDef("eq", "Equalizer", R.drawable.ic_eq_bars, true),
             new QuickToolDef("screenshot", "Screenshot", R.drawable.ic_screenshot, true),
-            new QuickToolDef("bookmark", "Bookmarks", R.drawable.ic_bookmark, true),
             new QuickToolDef("night", "Night Mode", R.drawable.ic_moon, true),
             new QuickToolDef("sleep", "Sleep Timer", R.drawable.ic_sleep, true),
-            new QuickToolDef("ab", "A-B Loop", R.drawable.ic_ab_loop, true),
             new QuickToolDef("mirror", "Mirror Flip", R.drawable.ic_flip, true),
             new QuickToolDef("queue", "Playing Queue", R.drawable.ic_playlist_play, true),
-            new QuickToolDef("step", "Frame Step", R.drawable.ic_step, true),
             new QuickToolDef("customize", "Customize", R.drawable.ic_customize, true)
     );
 
@@ -164,13 +161,14 @@ final class PlayerOverlayHelper {
             }
         }
 
-        int primaryCap = isLandscape ? 5 : 4;
+        int primaryCap = 5;
+        int btnSz = UiHelper.dp(act, isLandscape ? 40 : 36);
+        int gap = UiHelper.dp(act, isLandscape ? 10 : 8);
         for (int i = 0; i < visible.size(); i++) {
             QuickToolDef tool = visible.get(i);
             View btn = createQuickToolCircle(act, host, tool);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    UiHelper.dp(act, 40), UiHelper.dp(act, 40));
-            lp.setMarginEnd(UiHelper.dp(act, 10));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(btnSz, btnSz);
+            lp.setMarginEnd(gap);
             if (i < primaryCap) {
                 primaryRow.addView(btn, lp);
             } else {
@@ -200,7 +198,7 @@ final class PlayerOverlayHelper {
 
         ImageView iv = new ImageView(act);
         iv.setBackgroundResource(R.drawable.bg_player_tool_circle);
-        int pad = UiHelper.dp(act, 10);
+        int pad = UiHelper.dp(act, 9);
         iv.setPadding(pad, pad, pad, pad);
         iv.setContentDescription(tool.label);
 
@@ -214,7 +212,6 @@ final class PlayerOverlayHelper {
                 break;
             case "night": active = host.isNightModeActive(); break;
             case "mirror": active = host.isMirroredActive(); break;
-            case "ab": active = host.isAbLoopActive(); break;
             case "sleep": active = host.isSleepAtEnd() || host.isSleepAtQueueEnd(); break;
             default: break;
         }
@@ -235,13 +232,10 @@ final class PlayerOverlayHelper {
             case "mute": host.onMuteClicked(); break;
             case "rotate": host.onRotateClicked(); break;
             case "screenshot": host.onScreenshotClicked(); break;
-            case "bookmark": PlayerDialogsHelper.showBookmarksAndChaptersSheet(act, host); break;
             case "night": host.onNightModeClicked(); break;
             case "sleep": PlayerDialogsHelper.showSleepTimerSheet(act, host); break;
-            case "ab": host.onAbLoopClicked(); break;
             case "mirror": host.onMirrorClicked(); break;
             case "queue": host.onQueueClicked(); break;
-            case "step": host.onFrameStepClicked(); break;
             case "customize": showCustomizeQuickToolsSheet(act, host); break;
         }
     }
@@ -614,6 +608,63 @@ final class PlayerOverlayHelper {
         backdrop.setVisibility(View.VISIBLE);
     }
 
+    static void showDecoderDrawer(PlayerActivity act, Host host) {
+        FrameLayout backdrop = act.findViewById(R.id.rightDrawerBackdrop);
+        LinearLayout content = act.findViewById(R.id.rightDrawerContent);
+        if (backdrop == null || content == null) return;
+
+        host.onOverlayDrawerOpened();
+        content.removeAllViews();
+        content.addView(makeDrawerTitle(act, "Decoder"));
+
+        PrefsManager prefs = host.getPrefs();
+        int curMode = host.getActiveDecoderMode();
+        final boolean[] fileOnly = {false};
+
+        String[] names = {
+                "Auto (Recommended)",
+                "HW (Hardware MediaCodec)",
+                "HW+ (Enhanced Surface)",
+                "SW (Software Decoding)"
+        };
+        for (int i = 0; i < names.length; i++) {
+            final int m = i;
+            content.addView(makeRadioRow(act, names[i], curMode == i, v -> {
+                dismissRightDrawer(act, host);
+                host.onDecoderSelected(m, fileOnly[0]);
+            }));
+        }
+
+        content.addView(makeDrawerDivider(act));
+
+        LinearLayout scopeRow = new LinearLayout(act);
+        scopeRow.setOrientation(LinearLayout.HORIZONTAL);
+        scopeRow.setGravity(Gravity.CENTER_VERTICAL);
+        scopeRow.setMinimumHeight(UiHelper.dp(act, 40));
+        CheckBox cbFileOnly = new CheckBox(act);
+        cbFileOnly.setChecked(false);
+        cbFileOnly.setButtonTintList(ColorStateList.valueOf(0xFF4DA3FF));
+        cbFileOnly.setText("Apply to this file only");
+        cbFileOnly.setTextColor(Color.WHITE);
+        cbFileOnly.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        cbFileOnly.setOnCheckedChangeListener((b, chk) -> fileOnly[0] = chk);
+        scopeRow.addView(cbFileOnly);
+        content.addView(scopeRow);
+
+        content.addView(makeSwitchRow(act, "Auto HW-to-SW fallback", prefs.isAutoHwToSwFallback(), chk -> {
+            prefs.raw().edit().putBoolean("auto_hw_sw_fallback", chk).apply();
+            host.showHud(chk ? "Auto fallback ON" : "Auto fallback OFF");
+        }));
+
+        content.addView(makeDrawerDivider(act));
+        content.addView(makeDrawerActionItem(act, "Media & Codec Diagnostics", true, v -> {
+            dismissRightDrawer(act, host);
+            PlayerDialogsHelper.showDiagnosticsDialog(act, host);
+        }));
+
+        backdrop.setVisibility(View.VISIBLE);
+    }
+
     static void showMoreDrawer(PlayerActivity act, Host host) {
         FrameLayout backdrop = act.findViewById(R.id.rightDrawerBackdrop);
         LinearLayout content = act.findViewById(R.id.rightDrawerContent);
@@ -641,14 +692,6 @@ final class PlayerOverlayHelper {
             dismissRightDrawer(act, host);
             PlayerDialogsHelper.showVideoAdjustSheet(act, host);
         });
-        addGridMenuItem(act, grid, R.drawable.ic_bookmark, "Bookmark", false, 40, v -> {
-            dismissRightDrawer(act, host);
-            PlayerDialogsHelper.showBookmarksAndChaptersSheet(act, host);
-        });
-        addGridMenuItem(act, grid, R.drawable.ic_cut_trim, "Cut", false, 40, v -> {
-            dismissRightDrawer(act, host);
-            host.onAbLoopClicked();
-        });
         addGridMenuItem(act, grid, R.drawable.ic_fav, "Favourite", isFav, 40, v -> {
             dismissRightDrawer(act, host);
             host.onToggleFavouriteClicked();
@@ -669,11 +712,18 @@ final class PlayerOverlayHelper {
             dismissRightDrawer(act, host);
             PlayerDialogsHelper.showSleepTimerSheet(act, host);
         });
-        addGridMenuItem(act, grid, R.drawable.ic_customize, "Customize", false, 40, v -> {
+        addGridMenuItem(act, grid, R.drawable.ic_customize, "Customize Layout", false, 40, v -> {
+            dismissRightDrawer(act, host);
+            PlayerDialogsHelper.showCustomizeControlsLayoutSheet(act, host);
+        });
+        addGridMenuItem(act, grid, R.drawable.ic_settings, "Quick Tools", false, 40, v -> {
             dismissRightDrawer(act, host);
             showCustomizeQuickToolsSheet(act, host);
         });
-        addGridMenuItem(act, grid, R.drawable.ic_settings, "More", false, 40, v -> {
+        addGridMenuItem(act, grid, R.drawable.ic_decoder, "Decoder", false, 40, v -> {
+            showDecoderDrawer(act, host);
+        });
+        addGridMenuItem(act, grid, R.drawable.ic_more, "More", false, 40, v -> {
             dismissRightDrawer(act, host);
             act.startActivity(new android.content.Intent(act, SettingsActivity.class));
         });
@@ -718,14 +768,6 @@ final class PlayerOverlayHelper {
             dismissPortraitGrid(act, host);
             PlayerDialogsHelper.showVideoAdjustSheet(act, host);
         });
-        addGridMenuItem(act, grid, R.drawable.ic_bookmark, "Bookmark", false, 48, v -> {
-            dismissPortraitGrid(act, host);
-            PlayerDialogsHelper.showBookmarksAndChaptersSheet(act, host);
-        });
-        addGridMenuItem(act, grid, R.drawable.ic_cut_trim, "Cut", false, 48, v -> {
-            dismissPortraitGrid(act, host);
-            host.onAbLoopClicked();
-        });
         addGridMenuItem(act, grid, R.drawable.ic_fav, "Favourite", isFav, 48, v -> {
             dismissPortraitGrid(act, host);
             host.onToggleFavouriteClicked();
@@ -746,11 +788,15 @@ final class PlayerOverlayHelper {
             dismissPortraitGrid(act, host);
             PlayerDialogsHelper.showSleepTimerSheet(act, host);
         });
-        addGridMenuItem(act, grid, R.drawable.ic_customize, "Customize", false, 48, v -> {
+        addGridMenuItem(act, grid, R.drawable.ic_customize, "Customize\nLayout", false, 48, v -> {
+            dismissPortraitGrid(act, host);
+            PlayerDialogsHelper.showCustomizeControlsLayoutSheet(act, host);
+        });
+        addGridMenuItem(act, grid, R.drawable.ic_settings, "Quick\nTools", false, 48, v -> {
             dismissPortraitGrid(act, host);
             showCustomizeQuickToolsSheet(act, host);
         });
-        addGridMenuItem(act, grid, R.drawable.ic_settings, "More", false, 48, v -> {
+        addGridMenuItem(act, grid, R.drawable.ic_more, "More", false, 48, v -> {
             dismissPortraitGrid(act, host);
             act.startActivity(new android.content.Intent(act, SettingsActivity.class));
         });
@@ -983,16 +1029,20 @@ final class PlayerOverlayHelper {
             circleWrap.addView(dot, dlp);
         }
 
-        cell.addView(circleWrap);
+        LinearLayout.LayoutParams cwLp = new LinearLayout.LayoutParams(sz, sz);
+        cwLp.gravity = Gravity.CENTER_HORIZONTAL;
+        cell.addView(circleWrap, cwLp);
 
         TextView tv = new TextView(act);
         tv.setText(label);
         tv.setTextColor(0xF2FFFFFF);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, circleDp >= 48 ? 11.5f : 10.5f);
         tv.setGravity(Gravity.CENTER);
+        tv.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
+        tv.setMaxLines(2);
         tv.setShadowLayer(3f, 0f, 1f, 0xE6000000);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         tlp.topMargin = UiHelper.dp(act, 5);
         cell.addView(tv, tlp);
 

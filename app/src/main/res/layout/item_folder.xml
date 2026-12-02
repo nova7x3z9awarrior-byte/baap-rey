@@ -5,7 +5,7 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_marginVertical="0dp"
-    android:background="?attr/selectableItemBackground"
+    android:background="@drawable/bg_row_ripple_gray"
     android:gravity="center_vertical"
     android:minHeight="68dp"
     android:orientation="horizontal"

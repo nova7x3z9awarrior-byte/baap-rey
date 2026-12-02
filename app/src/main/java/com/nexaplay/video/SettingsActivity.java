@@ -145,6 +145,9 @@ public class SettingsActivity extends AppCompatActivity {
         addH("Playback & Audio");
         addC(R.drawable.ic_volume, "Audio output engine", new String[]{"Auto (AudioTrack + Silent Warmup)", "OpenSL ES (Low Latency)", "AudioTrack Direct"}, prefs.getAudioOutputMode(), i -> prefs.setAudioOutputMode(i));
         addS(R.drawable.ic_equalizer, "Anti-pop startup fade-in", "Smooth fade to eliminate playback and seek click", prefs.isStartupFadeEnabled(), v -> prefs.setStartupFadeEnabled(v));
+        int[] fadeDurations = {120, 280, 450, 650};
+        String[] fadeLabels = {"Fast (120 ms)", "Balanced (280 ms)", "Smooth (450 ms)", "Cinema (650 ms)"};
+        addC(R.drawable.ic_equalizer, "Startup & seek fade duration", fadeLabels, idx(fadeDurations, prefs.getStartupFadeMs()), i -> prefs.setStartupFadeMs(fadeDurations[i]));
         addC(R.drawable.ic_decoder, "Default decoder", new String[]{"Auto (HW for HD/10-bit HEVC)", "HW (Hardware MediaCodec)", "HW+ (Strict Hardware)", "SW (Software)"}, prefs.getDecoderMode(), i -> prefs.setDecoderMode(i));
         addS(R.drawable.ic_decoder, "Auto HW-to-SW fallback", "Recover automatically if hardware decoder drops video frames", prefs.isAutoHwToSwFallback(), v -> prefs.raw().edit().putBoolean("auto_hw_sw_fallback", v).apply());
         String[] speedOpts = {"0.75x", "1.0x (Default)", "1.25x", "1.5x", "2.0x"};
@@ -172,7 +175,10 @@ public class SettingsActivity extends AppCompatActivity {
         int sLangIdx = 0;
         for (int i = 0; i < langCodes.length; i++) if (langCodes[i].equals(prefs.getPreferredSubLang())) { sLangIdx = i; break; }
         addC(R.drawable.ic_globe_outline, "Preferred subtitle language", langLabels, sLangIdx, i -> prefs.setPreferredSubLang(langCodes[i]));
-        addC(R.drawable.ic_sub, "Subtitle font size", new String[]{"Small (14)", "Medium (20)", "Large (26)", "Extra Large (32)"}, idx(new int[]{14,20,26,32}, prefs.getSubSize()), i -> prefs.raw().edit().putInt("sub_size", new int[]{14,20,26,32}[i]).apply());
+        addC(R.drawable.ic_sub, "Subtitle font", new String[]{"Roboto", "Outfit", "Plus Jakarta Sans", "System Sans"}, prefs.getSubFont(), i -> prefs.setSubFont(i));
+        int[] subSizeVals = {14, 20, 26, 32, 38, 44};
+        String[] subSizeLabels = {"14sp", "20sp", "26sp (Default)", "32sp", "38sp", "44sp"};
+        addC(R.drawable.ic_sub, "Subtitle font size", subSizeLabels, idx(subSizeVals, prefs.getSubSize()), i -> prefs.setSubSize(subSizeVals[i]));
         int[] subColors = {0xFFFFFF, 0xFACC15, 0x38BDF8, 0x4ADE80};
         String[] subColorNames = {"White", "Yellow", "Cyan", "Green"};
         addC(R.drawable.ic_sub, "Subtitle color", subColorNames, idx(subColors, prefs.getSubColor()), i -> prefs.setSubColor(subColors[i]));
@@ -188,6 +194,7 @@ public class SettingsActivity extends AppCompatActivity {
         addC(R.drawable.ic_sub, "Subtitle encoding", subEncs, subEncIdx, i -> prefs.raw().edit().putString("sub_enc", subEncs[i]).apply());
 
         addH("Controls & Gestures");
+        addA(R.drawable.ic_customize, "Customize player controls", "Adjust size & X/Y position of seekbar and buttons", () -> PlayerDialogsHelper.showCustomizeControlsSheet(this, prefs, null, null));
         addC(R.drawable.ic_rotate, "Default orientation", new String[]{"Auto (Match Video)", "Landscape", "Portrait", "System Sensor"}, prefs.getOrientationMode(), i -> prefs.raw().edit().putInt("orient_mode", i).apply());
         addC(R.drawable.ic_touch_outline, "Double-tap seek interval", new String[]{"5s", "10s", "15s", "20s", "30s", "60s"}, idx(new int[]{5,10,15,20,30,60}, prefs.getSeekSec()), i -> prefs.raw().edit().putInt("seek_sec", new int[]{5,10,15,20,30,60}[i]).apply());
         addC(R.drawable.ic_touch_outline, "Swipe seek span", new String[]{"60s", "120s", "180s", "300s", "600s"}, idx(new int[]{60,120,180,300,600}, prefs.getSwipeSeekSpanSec()), i -> prefs.raw().edit().putInt("swipe_span_sec", new int[]{60,120,180,300,600}[i]).apply());
@@ -228,6 +235,15 @@ public class SettingsActivity extends AppCompatActivity {
                 buildRows();
             } else {
                 prefs.setAppLockEnabled(v);
+            }
+        });
+        addS(R.drawable.ic_fingerprint, "Vault biometric unlock", "Auto-prompt fingerprint when opening Private Folder", prefs.isVaultBiometricEnabled(), v -> {
+            if (v && BiometricManager.from(this).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) != BiometricManager.BIOMETRIC_SUCCESS) {
+                Toast.makeText(this, "No biometric lock enrolled on this device", Toast.LENGTH_SHORT).show();
+                prefs.setVaultBiometricEnabled(false);
+                buildRows();
+            } else {
+                prefs.setVaultBiometricEnabled(v);
             }
         });
         addI(R.drawable.ic_info, "Offline Engine Info", "Nexa Player v3.0 • 100% Offline • LibVLC + MediaCodec");
@@ -321,9 +337,7 @@ public class SettingsActivity extends AppCompatActivity {
 
     private LinearLayout flatRow(@DrawableRes int iconRes) {
         LinearLayout r = new LinearLayout(this);
-        android.util.TypedValue tvAttr = new android.util.TypedValue();
-        getTheme().resolveAttribute(android.R.attr.selectableItemBackground, tvAttr, true);
-        r.setBackgroundResource(tvAttr.resourceId);
+        r.setBackgroundResource(R.drawable.bg_row_ripple_gray);
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
         r.setMinimumHeight(UiHelper.dp(this, 78));

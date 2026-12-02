@@ -2,8 +2,12 @@
     <style name="AppTheme" parent="Theme.MaterialComponents.NoActionBar">
         <item name="colorPrimary">@color/nexa_blue</item>
         <item name="colorPrimaryDark">@color/nexa_bg</item>
+        <item name="colorSecondary">@color/nexa_blue</item>
+        <item name="colorSecondaryVariant">@color/nexa_blue_secondary</item>
         <item name="colorAccent">@color/nexa_blue_light</item>
         <item name="colorControlHighlight">@color/nexa_ripple</item>
+        <item name="android:colorActivatedHighlight">@color/nexa_selection_gray</item>
+        <item name="android:colorFocusedHighlight">@color/nexa_selection_gray</item>
         <item name="colorSurface">@color/nexa_surface_elevated</item>
         <item name="colorOnSurface">@color/nexa_text_primary</item>
         <item name="android:windowBackground">@color/nexa_bg</item>
@@ -21,8 +25,12 @@
 
     <style name="PlayerTheme" parent="Theme.MaterialComponents.NoActionBar">
         <item name="colorPrimary">@color/nexa_blue</item>
+        <item name="colorSecondary">@color/nexa_blue</item>
+        <item name="colorSecondaryVariant">@color/nexa_blue_secondary</item>
         <item name="colorAccent">@color/nexa_blue_light</item>
         <item name="colorControlHighlight">@color/nexa_ripple</item>
+        <item name="android:colorActivatedHighlight">@color/nexa_selection_gray</item>
+        <item name="android:colorFocusedHighlight">@color/nexa_selection_gray</item>
         <item name="colorSurface">@color/nexa_surface_elevated</item>
         <item name="colorOnSurface">@color/nexa_text_primary</item>
         <item name="android:windowBackground">#000000</item>
@@ -47,7 +55,9 @@
 
     <style name="NexaDialogTheme" parent="ThemeOverlay.MaterialComponents.Dialog.Alert">
         <item name="colorPrimary">@color/nexa_blue</item>
+        <item name="colorSecondary">@color/nexa_blue</item>
         <item name="colorAccent">@color/nexa_blue_light</item>
+        <item name="colorControlHighlight">@color/nexa_ripple</item>
         <item name="colorSurface">@color/nexa_surface_elevated</item>
         <item name="colorOnSurface">@color/nexa_text_primary</item>
         <item name="android:windowBackground">@drawable/bg_dialog_rounded</item>

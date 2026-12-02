@@ -711,7 +711,7 @@
         android:id="@+id/fabResumePill"
         android:layout_width="54dp"
         android:layout_height="54dp"
-        android:layout_above="@id/bottomDivider"
+        android:layout_alignParentBottom="true"
         android:layout_alignParentEnd="true"
         android:layout_marginEnd="16dp"
         android:layout_marginBottom="16dp"

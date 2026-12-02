@@ -38,9 +38,28 @@ final class UiHelper {
         Window w = dlg.getWindow();
         if (w != null) {
             w.setBackgroundDrawableResource(R.drawable.bg_dialog_rounded);
+            w.setGravity(Gravity.CENTER);
             int screenW = dlg.getContext().getResources().getDisplayMetrics().widthPixels;
-            int maxW = Math.min((int) (screenW * 0.90f), dp(dlg.getContext(), 400));
+            int screenH = dlg.getContext().getResources().getDisplayMetrics().heightPixels;
+            int maxW = Math.min((int) (screenW * 0.88f), dp(dlg.getContext(), 400));
             w.setLayout(maxW, ViewGroup.LayoutParams.WRAP_CONTENT);
+            View decor = w.getDecorView();
+            final int maxWinH = Math.round(screenH * 0.72f);
+            decor.post(() -> {
+                if (dlg.isShowing() && decor.getHeight() > maxWinH) {
+                    w.setLayout(maxW, maxWinH);
+                }
+            });
+            View scrollView = dlg.findViewById(androidx.appcompat.R.id.scrollView);
+            if (scrollView != null) {
+                capScrollHeight(scrollView, 0.52f);
+            }
+            TextView msgTv = dlg.findViewById(android.R.id.message);
+            if (msgTv != null) {
+                msgTv.setTextColor(0xFFD5D9E2);
+                msgTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+                msgTv.setLineSpacing(dp(dlg.getContext(), 2f), 1.15f);
+            }
         }
         return dlg;
     }
