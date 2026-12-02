@@ -113,6 +113,11 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     private boolean mediaPlayingEventReceived = false, resumeSeekPending = false, startOverAvailable = false;
     private boolean voutReceived = false, fallbackAttempted = false, autoLangApplied = false;
     private boolean quickToolsExpanded = false, isPausedByUser = false, videoDisplayEnabled = true, shortcutsEnabled = true;
+    private volatile boolean isVolumeRamping = false;
+    private boolean hasAudioFocus = false, usedStartTimeOption = false;
+    private boolean leftToBackground = false, resumeAfterBackground = false, pendingPausedFrameRefresh = false;
+    private long backgroundSavedPosMs = -1L;
+    private int lastAppliedEqHash = Integer.MIN_VALUE;
     private float quickToolsSlideFrac = 0f;
     private int quickToolsExtraFullW = 0;
     private android.animation.ValueAnimator quickToolsAnim;
@@ -150,6 +155,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     private final Handler seekVolumeHandler = new Handler(Looper.getMainLooper());
     private final SeekCoordinator seekCoordinator = new SeekCoordinator();
     private Runnable pendingPlayStartRun = null;
+    private Runnable pendingPausedFramePauseRun = null;
     private final Runnable seekFlushRun = this::flushPendingSeek;
     private final Runnable hwFallbackWatchdogRun = this::checkHwFallbackWatchdog;
 
@@ -157,8 +163,17 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         @Override public void onSurfacesCreated(IVLCVout vlcVout) {
             surfacesCreated = true;
             runOnUiThread(() -> {
-                if (!isFinishing() && !isDestroyed() && pendingPlayStartRun != null) {
+                if (isFinishing() || isDestroyed() || mMediaPlayer == null) return;
+                if (mVideoLayout != null && mVideoLayout.getWidth() > 0 && mVideoLayout.getHeight() > 0) {
+                    mMediaPlayer.getVLCVout().setWindowSize(mVideoLayout.getWidth(), mVideoLayout.getHeight());
+                    mMediaPlayer.updateVideoSurfaces();
+                    applyRatioMode();
+                    applyVideoTransform();
+                }
+                if (pendingPlayStartRun != null) {
                     pendingPlayStartRun.run();
+                } else if (hasStartedPlayback && leftToBackground) {
+                    handleSurfacesRestoredFromBackground();
                 }
             });
         }
@@ -177,9 +192,12 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     private final Runnable hideStartOverRun = () -> hideStartOverPill(true);
     private final Runnable hideRun = () -> {
         if (!isFinishing() && !isDestroyed() && !isModalOpen && controlsOverlay != null && mMediaPlayer != null && mMediaPlayer.isPlaying()) {
+            controlsOverlay.animate().cancel();
+            controlsOverlay.setAlpha(1f);
             controlsOverlay.setVisibility(View.GONE);
+            collapseQuickTools(false);
             updateStartOverPosition(true);
-            updateSubtitleHudClearance(true);
+            updateSubtitleHudClearanceForState(false, true);
             hideSystemUI();
         }
     };
@@ -289,7 +307,16 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         }
         if (bottomControls != null) {
             bottomControls.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-                if ((b - t) != (ob - ot) || t != ot) {
+                if (controlsOverlay != null && controlsOverlay.getVisibility() == View.VISIBLE
+                        && ((b - t) != (ob - ot) || t != ot)) {
+                    updateSubtitleHudClearance(false);
+                }
+            });
+        }
+        if (seekBar != null) {
+            seekBar.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+                if (controlsOverlay != null && controlsOverlay.getVisibility() == View.VISIBLE
+                        && ((b - t) != (ob - ot) || t != ot)) {
                     updateSubtitleHudClearance(false);
                 }
             });
@@ -379,12 +406,16 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
             if (am != null) {
                 focusListener = fc -> {
+                    if (fc == AudioManager.AUDIOFOCUS_LOSS) {
+                        hasAudioFocus = false;
+                    }
                     if ((fc == AudioManager.AUDIOFOCUS_LOSS || fc == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
                             && mMediaPlayer != null && mMediaPlayer.isPlaying()) {
                         pausePlayback();
                     }
                 };
-                am.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
+                int afRes = am.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
+                hasAudioFocus = (afRes == AudioManager.AUDIOFOCUS_REQUEST_GRANTED);
             }
         }
 
@@ -405,7 +436,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         } else {
             opts.add("--aout=android_audiotrack");
         }
-        opts.add("--file-caching=350");
+        opts.add("--file-caching=450");
         opts.add("--network-caching=600");
         opts.add("--input-fast-seek");
         opts.add("--avcodec-fast");
@@ -453,6 +484,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
 
     private boolean createVlcEngine() {
         try {
+            lastAppliedEqHash = Integer.MIN_VALUE;
             mLibVLC = new LibVLC(this, buildLibVlcOptions());
             mMediaPlayer = new MediaPlayer(mLibVLC);
             mMediaPlayer.getVLCVout().addCallback(vlcVoutCallback);
@@ -472,6 +504,8 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                     }
                     if (pendingPlayStartRun != null) {
                         pendingPlayStartRun.run();
+                    } else if (hasStartedPlayback && leftToBackground && surfacesCreated && newW > 0 && newH > 0) {
+                        handleSurfacesRestoredFromBackground();
                     }
                 }
             });
@@ -759,6 +793,20 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         quickToolsAnim.start();
     }
 
+    private void collapseQuickTools(boolean animate) {
+        if (quickToolsScroll != null) {
+            quickToolsScroll.scrollTo(0, 0);
+        }
+        if (quickToolsSlideFrac > 0.005f || quickToolsExpanded) {
+            if (animate) {
+                animateQuickToolsTo(0f);
+            } else {
+                if (quickToolsAnim != null) quickToolsAnim.cancel();
+                applyQuickToolsSlideFraction(0f);
+            }
+        }
+    }
+
     private void attachQuickToolsTouchTracker(View target, boolean isArrow) {
         if (target == null) return;
         final int touchSlop = android.view.ViewConfiguration.get(this).getScaledTouchSlop();
@@ -781,7 +829,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                         startFrac = quickToolsSlideFrac;
                         dragging = false;
                         handler.removeCallbacks(hideRun);
-                        return v == quickToolsContainer || v == quickToolsScroll;
+                        return isArrow || v == quickToolsContainer || v == quickToolsScroll;
 
                     case MotionEvent.ACTION_MOVE:
                         float dx = e.getRawX() - downRawX;
@@ -813,12 +861,10 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                             scheduleHide();
                             return true;
                         }
-                        if (e.getActionMasked() == MotionEvent.ACTION_UP) {
-                            if (isArrow) {
-                                animateQuickToolsTo(quickToolsSlideFrac >= 0.5f ? 0f : 1f);
-                                scheduleHide();
-                                return true;
-                            }
+                        if (e.getActionMasked() == MotionEvent.ACTION_UP && isArrow) {
+                            animateQuickToolsTo(quickToolsSlideFrac >= 0.5f ? 0f : 1f);
+                            scheduleHide();
+                            return true;
                         }
                         scheduleHide();
                         return false;
@@ -852,15 +898,34 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         btnDecoderMode.setText(labels[idx]);
     }
 
+    private int computeEqualizerHash(int preset, float preAmp, @Nullable float[] bands, int targetVol) {
+        int h = 17;
+        h = 31 * h + preset;
+        h = 31 * h + Float.floatToIntBits(preAmp);
+        h = 31 * h + targetVol;
+        if (bands != null) {
+            for (float b : bands) {
+                h = 31 * h + Float.floatToIntBits(b);
+            }
+        }
+        return h;
+    }
+
     private void applyBoostedEqualizerForVolume(int targetVol) {
         if (mMediaPlayer == null) return;
         if (targetVol <= 100) {
             applySavedEqualizer();
             return;
         }
-        float boostNorm = Math.max(0f, Math.min(1f, (targetVol - 100) / 100f));
-        int bandCount = Math.max(10, MediaPlayer.Equalizer.getBandCount());
         int preset = prefs.getEqPresetIndex();
+        eqPresetIndex = preset;
+        int bandCount = Math.max(10, MediaPlayer.Equalizer.getBandCount());
+        float[] customSaved = preset < 0 ? prefs.getEqBandAmps(bandCount) : null;
+        float customPre = preset < 0 ? prefs.getEqPreAmp() : 0f;
+        int hash = computeEqualizerHash(preset, customPre, customSaved, targetVol);
+        if (hash == lastAppliedEqHash) return;
+
+        float boostNorm = Math.max(0f, Math.min(1f, (targetVol - 100) / 100f));
         MediaPlayer.Equalizer eq = MediaPlayer.Equalizer.create();
         float basePre = 12f;
         float[] baseAmps = new float[bandCount];
@@ -868,10 +933,9 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             MediaPlayer.Equalizer peq = MediaPlayer.Equalizer.createFromPreset(preset - 1);
             basePre = peq.getPreAmp();
             for (int i = 0; i < bandCount; i++) baseAmps[i] = peq.getAmp(i);
-        } else if (preset < 0) {
-            basePre = prefs.getEqPreAmp();
-            float[] saved = prefs.getEqBandAmps(bandCount);
-            System.arraycopy(saved, 0, baseAmps, 0, Math.min(bandCount, saved.length));
+        } else if (preset < 0 && customSaved != null) {
+            basePre = customPre;
+            System.arraycopy(customSaved, 0, baseAmps, 0, Math.min(bandCount, customSaved.length));
         }
         eq.setPreAmp(Math.min(20f, basePre + boostNorm * 8f));
         float extraBandGain = boostNorm * 4.5f;
@@ -879,11 +943,13 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             eq.setAmp(i, Math.max(-20f, Math.min(20f, baseAmps[i] + extraBandGain)));
         }
         mMediaPlayer.setEqualizer(eq);
+        lastAppliedEqHash = hash;
     }
 
     private void rampVolumeIn(final int seq, final long holdSilentMs) {
         volumeRampHandler.removeCallbacksAndMessages(null);
         if (mMediaPlayer == null || isPausedByUser || isMuted || isDraggingSeek || isSwipeSeeking) {
+            isVolumeRamping = false;
             if (mMediaPlayer != null) {
                 try { mMediaPlayer.setVolume(0); } catch (Exception ignored) {}
             }
@@ -891,31 +957,31 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         }
         try { mMediaPlayer.setVolume(0); } catch (Exception ignored) {}
         final int target = volumeBoost;
-        final long settle = Math.max(70L, holdSilentMs);
-        volumeRampHandler.postDelayed(() -> {
-            if (!isFinishing() && !isDestroyed() && mMediaPlayer != null && seq == playbackSeq && !isPausedByUser) {
-                try { mMediaPlayer.setVolume(0); } catch (Exception ignored) {}
-            }
-        }, Math.min(35L, settle / 2L));
+        final long settle = Math.max(50L, holdSilentMs);
+        isVolumeRamping = true;
+        applyBoostedEqualizerForVolume(target);
         if (!prefs.isStartupFadeEnabled()) {
             volumeRampHandler.postDelayed(() -> {
                 if (!isFinishing() && !isDestroyed() && mMediaPlayer != null && seq == playbackSeq
                         && !isPausedByUser && !isMuted && !isDraggingSeek && !isSwipeSeeking && !seekAudioWaitingConverge) {
-                    applyBoostedEqualizerForVolume(target);
+                    isVolumeRamping = false;
                     mMediaPlayer.setVolume(target);
+                } else {
+                    isVolumeRamping = false;
                 }
             }, settle);
             return;
         }
-        applyBoostedEqualizerForVolume(target);
-        final int fadeMs = prefs.getStartupFadeMs();
-        final int steps = 10;
+        final int fadeMs = Math.max(90, Math.min(260, prefs.getStartupFadeMs()));
+        final int steps = 8;
         for (int i = 0; i <= steps; i++) {
             float t = i / (float) steps;
             float sCurve = (float) (0.5 - 0.5 * Math.cos(Math.PI * t));
             final int v = Math.round(target * sCurve);
             final long offset = Math.round(fadeMs * t);
+            final boolean isLast = (i == steps);
             volumeRampHandler.postDelayed(() -> {
+                if (isLast) isVolumeRamping = false;
                 if (!isFinishing() && !isDestroyed() && mMediaPlayer != null && seq == playbackSeq
                         && !isPausedByUser && !isMuted && !isDraggingSeek && !isSwipeSeeking && !seekAudioWaitingConverge) {
                     try { mMediaPlayer.setVolume(v); } catch (Exception ignored) {}
@@ -927,6 +993,9 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     private void pausePlayback() {
         if (mMediaPlayer == null) return;
         isPausedByUser = true;
+        isVolumeRamping = false;
+        pendingPausedFrameRefresh = false;
+        handler.removeCallbacks(pendingPausedFramePauseRun);
         final int seq = playbackSeq;
         final int pSeq = ++pausePlaySeq;
         volumeRampHandler.removeCallbacksAndMessages(null);
@@ -947,7 +1016,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                     try { mMediaPlayer.setVolume(0); } catch (Exception ignored) {}
                     try { mMediaPlayer.pause(); } catch (Exception ignored) {}
                 }
-            }, 24L);
+            }, 20L);
         } else {
             try { mMediaPlayer.setVolume(0); } catch (Exception ignored) {}
             try { mMediaPlayer.pause(); } catch (Exception ignored) {}
@@ -957,6 +1026,8 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     private void resumePlayback() {
         if (mMediaPlayer == null) return;
         isPausedByUser = false;
+        pendingPausedFrameRefresh = false;
+        handler.removeCallbacks(pendingPausedFramePauseRun);
         final int seq = playbackSeq;
         final int pSeq = ++pausePlaySeq;
         final int token = ++seekAudioToken;
@@ -964,27 +1035,33 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         seekVolumeHandler.removeCallbacksAndMessages(null);
         seekAudioWaitingConverge = false;
         volumeRampDone = true;
-        if (prefs != null && prefs.isAudioFocus() && focusListener != null) {
+        if (!hasAudioFocus && prefs != null && prefs.isAudioFocus() && focusListener != null) {
             AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
             if (am != null) {
-                am.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
+                int afRes = am.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
+                hasAudioFocus = (afRes == AudioManager.AUDIOFOCUS_REQUEST_GRANTED);
             }
         }
-        try { mMediaPlayer.setVolume(0); } catch (Exception ignored) {}
         applyBoostedEqualizerForVolume(volumeBoost);
-        try { mMediaPlayer.play(); } catch (Exception ignored) {}
-        if (btnPlayPause != null) btnPlayPause.setImageResource(R.drawable.ic_pause);
-        updateMediaSessionState(PlaybackState.STATE_PLAYING);
-        if (!isMuted && !isDraggingSeek && !isSwipeSeeking) {
+        if (isMuted || isDraggingSeek || isSwipeSeeking) {
+            isVolumeRamping = false;
+            try { mMediaPlayer.setVolume(0); } catch (Exception ignored) {}
+            try { mMediaPlayer.play(); } catch (Exception ignored) {}
+        } else {
             final int target = volumeBoost;
-            final int fadeMs = prefs.isStartupFadeEnabled() ? Math.min(220, prefs.getStartupFadeMs()) : 70;
+            isVolumeRamping = true;
+            try { mMediaPlayer.setVolume(Math.max(10, target / 8)); } catch (Exception ignored) {}
+            try { mMediaPlayer.play(); } catch (Exception ignored) {}
+            final int fadeMs = prefs.isStartupFadeEnabled() ? Math.min(120, prefs.getStartupFadeMs()) : 55;
             final int steps = 5;
             for (int i = 1; i <= steps; i++) {
                 float t = i / (float) steps;
                 float sCurve = (float) (0.5 - 0.5 * Math.cos(Math.PI * t));
-                final int v = Math.round(target * sCurve);
-                final long delay = 18L + Math.round(fadeMs * t);
+                final int v = Math.max(12, Math.round(target * sCurve));
+                final long delay = 14L + Math.round(fadeMs * t);
+                final boolean isLast = (i == steps);
                 seekVolumeHandler.postDelayed(() -> {
+                    if (isLast) isVolumeRamping = false;
                     if (!isFinishing() && !isDestroyed() && mMediaPlayer != null
                             && seq == playbackSeq && pSeq == pausePlaySeq && token == seekAudioToken
                             && !isPausedByUser && !isMuted && !isDraggingSeek && !isSwipeSeeking && !seekAudioWaitingConverge) {
@@ -993,11 +1070,14 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                 }, delay);
             }
         }
+        if (btnPlayPause != null) btnPlayPause.setImageResource(R.drawable.ic_pause);
+        updateMediaSessionState(PlaybackState.STATE_PLAYING);
     }
 
     private void applyMuteState() {
         volumeRampHandler.removeCallbacksAndMessages(null);
         seekVolumeHandler.removeCallbacksAndMessages(null);
+        isVolumeRamping = false;
         seekAudioToken++;
         if (mMediaPlayer != null) {
             if (!isMuted && !isPausedByUser) {
@@ -1173,17 +1253,39 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     }
 
     private void updateSubtitleHudClearance(boolean animate) {
-        if (subtitleOverlay == null) return;
         boolean hudShown = controlsOverlay != null && controlsOverlay.getVisibility() == View.VISIBLE;
+        updateSubtitleHudClearanceForState(hudShown, animate);
+    }
+
+    private void updateSubtitleHudClearanceForState(boolean hudShown, boolean animate) {
+        if (subtitleOverlay == null) return;
         if (hudShown && seekBar != null && subtitleOverlay.getParent() instanceof View) {
             View parent = (View) subtitleOverlay.getParent();
-            if (seekBar.getHeight() > 0 && parent.getHeight() > 0) {
+            int pw = parent.getWidth();
+            int ph = parent.getHeight();
+            if (seekBar.getHeight() > 0 && ph > 0 && seekBar.isLaidOut()) {
                 int[] pLoc = new int[2];
                 int[] sLoc = new int[2];
                 parent.getLocationInWindow(pLoc);
                 seekBar.getLocationInWindow(sLoc);
-                subtitleOverlay.updateHudClearance(sLoc[1] - pLoc[1], true, animate);
+                int seekTop = sLoc[1] - pLoc[1];
+                if (seekBarRow != null && seekBarRow.getHeight() > 0) {
+                    int[] rLoc = new int[2];
+                    seekBarRow.getLocationInWindow(rLoc);
+                    seekTop = Math.min(seekTop, rLoc[1] - pLoc[1]);
+                }
+                subtitleOverlay.updateHudClearance(seekTop, true, animate);
             } else {
+                if (pw > 0 && ph > 0 && bottomControls != null) {
+                    bottomControls.measure(
+                            View.MeasureSpec.makeMeasureSpec(pw, View.MeasureSpec.EXACTLY),
+                            View.MeasureSpec.makeMeasureSpec(ph, View.MeasureSpec.AT_MOST)
+                    );
+                    int measuredBottomH = bottomControls.getMeasuredHeight();
+                    int rowOffsetY = seekBarRow != null ? Math.round(seekBarRow.getTranslationY()) : 0;
+                    int predictedSeekTop = Math.max(0, ph - measuredBottomH + bottomControls.getPaddingTop() + rowOffsetY);
+                    subtitleOverlay.updateHudClearance(predictedSeekTop, true, animate);
+                }
                 seekBar.post(() -> {
                     if (isFinishing() || isDestroyed() || subtitleOverlay == null) return;
                     boolean stillShown = controlsOverlay != null && controlsOverlay.getVisibility() == View.VISIBLE;
@@ -1192,12 +1294,18 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                         return;
                     }
                     View p = (View) subtitleOverlay.getParent();
-                    if (p != null) {
+                    if (p != null && seekBar.getHeight() > 0) {
                         int[] pLoc = new int[2];
                         int[] sLoc = new int[2];
                         p.getLocationInWindow(pLoc);
                         seekBar.getLocationInWindow(sLoc);
-                        subtitleOverlay.updateHudClearance(sLoc[1] - pLoc[1], true, animate);
+                        int seekTop = sLoc[1] - pLoc[1];
+                        if (seekBarRow != null && seekBarRow.getHeight() > 0) {
+                            int[] rLoc = new int[2];
+                            seekBarRow.getLocationInWindow(rLoc);
+                            seekTop = Math.min(seekTop, rLoc[1] - pLoc[1]);
+                        }
+                        subtitleOverlay.updateHudClearance(seekTop, true, false);
                     }
                 });
             }
@@ -1208,9 +1316,35 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
 
     private void hideControlsImmediately() {
         handler.removeCallbacks(hideRun);
-        if (controlsOverlay != null) controlsOverlay.setVisibility(View.GONE);
+        if (controlsOverlay != null) {
+            controlsOverlay.animate().cancel();
+            controlsOverlay.setAlpha(1f);
+            controlsOverlay.setVisibility(View.GONE);
+        }
+        collapseQuickTools(false);
         updateStartOverPosition(false);
-        updateSubtitleHudClearance(true);
+        updateSubtitleHudClearanceForState(false, true);
+        hideSystemUI();
+    }
+
+    private void hideControlsOnTap() {
+        handler.removeCallbacks(hideRun);
+        collapseQuickTools(true);
+        if (controlsOverlay != null && controlsOverlay.getVisibility() == View.VISIBLE) {
+            controlsOverlay.animate().cancel();
+            controlsOverlay.animate()
+                    .alpha(0f)
+                    .setDuration(130L)
+                    .withEndAction(() -> {
+                        if (!isFinishing() && !isDestroyed() && controlsOverlay != null) {
+                            controlsOverlay.setVisibility(View.GONE);
+                            controlsOverlay.setAlpha(1f);
+                        }
+                    })
+                    .start();
+        }
+        updateStartOverPosition(false);
+        updateSubtitleHudClearanceForState(false, true);
         hideSystemUI();
     }
 
@@ -1475,9 +1609,16 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         try {
             volumeRampHandler.removeCallbacksAndMessages(null);
             seekVolumeHandler.removeCallbacksAndMessages(null);
+            handler.removeCallbacks(pendingPausedFramePauseRun);
             seekAudioToken++;
             pausePlaySeq++;
             isPausedByUser = false;
+            isVolumeRamping = false;
+            usedStartTimeOption = false;
+            leftToBackground = false;
+            resumeAfterBackground = false;
+            pendingPausedFrameRefresh = false;
+            lastAppliedEqHash = Integer.MIN_VALUE;
             handler.removeCallbacks(seekFlushRun);
             handler.removeCallbacks(hwFallbackWatchdogRun);
             seekCoordinator.reset();
@@ -1490,6 +1631,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             activeExternalCues = null;
             externalSubtitleName = null;
             usingExternalSubtitle = false;
+            collapseQuickTools(false);
             if (subtitleOverlay != null) subtitleOverlay.setSubtitleText("");
 
             if (hasStartedPlayback) {
@@ -1510,7 +1652,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             Media media = playPath.startsWith("content://")
                     ? new Media(mLibVLC, Uri.parse(playPath))
                     : new Media(mLibVLC, playPath);
-            media.addOption(":file-caching=350");
+            media.addOption(":file-caching=450");
             media.addOption(":network-caching=600");
             media.addOption(":input-fast-seek");
             media.addOption(":avcodec-fast");
@@ -1541,30 +1683,31 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                 }
             } else if (activeDecoder == MediaProbeHelper.DECODER_HW_PLUS) {
                 media.setHWDecoderEnabled(true, true);
-                media.addOption(":drop-late-frames");
-                media.addOption(":skip-frames");
+                media.addOption(":no-drop-late-frames");
+                media.addOption(":no-skip-frames");
             } else {
-                // DECODER_HW: ideal for 1080p x264, 1080p x265 10-bit HEVC, VP9, AV1
+                // DECODER_HW: preserve initial I-frame on MediaCodec warmup to prevent startup black screen
                 media.setHWDecoderEnabled(true, false);
+                media.addOption(":no-drop-late-frames");
+                media.addOption(":no-skip-frames");
                 if (isShortClip) {
-                    media.addOption(":no-drop-late-frames");
-                    media.addOption(":no-skip-frames");
                     media.addOption(":no-mediacodec-dr");
                     media.addOption(":no-omxil-dr");
-                } else {
-                    media.addOption(":drop-late-frames");
-                    media.addOption(":skip-frames");
                 }
             }
-
-            mCurrentMedia = media;
-            mMediaPlayer.setMedia(media);
 
             long rawSaved = (prefs.isResumeEnabled() && keyPath != null) ? prefs.getPosition(keyPath) : 0L;
             pendingResumeApplied = false;
             pendingResumeMs = PrefsManager.computeResumeBackstepMs(rawSaved, itemDuration);
             resumeSeekPending = pendingResumeMs > 0L && (itemDuration <= 0L || pendingResumeMs < itemDuration - 1500L);
             startOverAvailable = resumeSeekPending;
+            if (resumeSeekPending && pendingResumeMs >= 2000L && playPath != null && !playPath.startsWith("content://")) {
+                media.addOption(":start-time=" + String.format(Locale.US, "%.3f", pendingResumeMs / 1000.0));
+                usedStartTimeOption = true;
+            }
+
+            mCurrentMedia = media;
+            mMediaPlayer.setMedia(media);
 
             attachPlayerListener(seq);
             applyRatioMode();
@@ -1575,6 +1718,9 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             mMediaPlayer.setVolume(0);
             syncMuteUiOnly();
             updateDecoderButtonText();
+            if (resumeSeekPending && pendingResumeMs > 0L) {
+                updateSeekUi(pendingResumeMs, Math.max(totalLen, itemDuration));
+            }
             schedulePlayWhenSurfaceReady(seq, desiredPortrait);
 
             // Always start hidden on every video launch; show controls only on screen tap
@@ -1616,16 +1762,26 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         int preset = prefs.getEqPresetIndex();
         eqPresetIndex = preset;
         if (preset == 0) {
+            int hash = computeEqualizerHash(0, 0f, null, 100);
+            if (hash == lastAppliedEqHash) return;
             mMediaPlayer.setEqualizer(null);
+            lastAppliedEqHash = hash;
         } else if (preset > 0 && preset <= MediaPlayer.Equalizer.getPresetCount()) {
+            int hash = computeEqualizerHash(preset, 0f, null, 100);
+            if (hash == lastAppliedEqHash) return;
             mMediaPlayer.setEqualizer(MediaPlayer.Equalizer.createFromPreset(preset - 1));
+            lastAppliedEqHash = hash;
         } else {
             int bandCount = Math.max(10, MediaPlayer.Equalizer.getBandCount());
             float[] amps = prefs.getEqBandAmps(bandCount);
+            float pre = prefs.getEqPreAmp();
+            int hash = computeEqualizerHash(preset, pre, amps, 100);
+            if (hash == lastAppliedEqHash) return;
             MediaPlayer.Equalizer eq = MediaPlayer.Equalizer.create();
-            eq.setPreAmp(prefs.getEqPreAmp());
+            eq.setPreAmp(pre);
             for (int i = 0; i < bandCount; i++) eq.setAmp(i, amps[i]);
             mMediaPlayer.setEqualizer(eq);
+            lastAppliedEqHash = hash;
         }
     }
 
@@ -1672,14 +1828,19 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     }
 
     private void fadeInSeekAudio(final int seq, final int token, long initialDelayMs) {
-        if (mMediaPlayer == null || isPausedByUser || isMuted || isDraggingSeek || isSwipeSeeking) return;
+        if (mMediaPlayer == null || isPausedByUser || isMuted || isDraggingSeek || isSwipeSeeking) {
+            isVolumeRamping = false;
+            return;
+        }
         seekVolumeHandler.removeCallbacksAndMessages(null);
         volumeRampDone = true;
         final int target = volumeBoost;
         final long delay = Math.max(0L, initialDelayMs);
+        isVolumeRamping = true;
         applyBoostedEqualizerForVolume(target);
         if (!prefs.isStartupFadeEnabled()) {
             seekVolumeHandler.postDelayed(() -> {
+                isVolumeRamping = false;
                 if (!isFinishing() && !isDestroyed() && mMediaPlayer != null && seq == playbackSeq
                         && token == seekAudioToken && !isPausedByUser && !isMuted && !isDraggingSeek && !isSwipeSeeking
                         && !seekAudioWaitingConverge) {
@@ -1688,14 +1849,16 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             }, delay);
             return;
         }
-        final int fadeMs = Math.max(110, Math.min(360, prefs.getStartupFadeMs()));
+        final int fadeMs = Math.max(110, Math.min(260, prefs.getStartupFadeMs()));
         final int steps = 8;
         for (int i = 0; i <= steps; i++) {
             float t = i / (float) steps;
             float sCurve = (float) (0.5 - 0.5 * Math.cos(Math.PI * t));
             final int v = Math.round(target * sCurve);
             final long offset = Math.round(fadeMs * t);
+            final boolean isLast = (i == steps);
             seekVolumeHandler.postDelayed(() -> {
+                if (isLast) isVolumeRamping = false;
                 if (!isFinishing() && !isDestroyed() && mMediaPlayer != null && seq == playbackSeq
                         && token == seekAudioToken && !isPausedByUser && !isMuted && !isDraggingSeek && !isSwipeSeeking
                         && !seekAudioWaitingConverge) {
@@ -1713,6 +1876,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         if (mMediaPlayer == null) return;
         final int seq = playbackSeq;
         final int token = ++seekAudioToken;
+        isVolumeRamping = false;
         volumeRampHandler.removeCallbacksAndMessages(null);
         seekVolumeHandler.removeCallbacksAndMessages(null);
         final boolean holdMuteForActiveDrag = isDraggingSeek || isSwipeSeeking;
@@ -1736,7 +1900,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
 
             if (needRamp) {
                 volumeRampDone = true;
-                final long safetyMs = Math.max(380L, fadeSettleMs + 220L);
+                final long safetyMs = Math.max(420L, fadeSettleMs + 260L);
                 seekVolumeHandler.postDelayed(() -> {
                     if (!isFinishing() && !isDestroyed() && mMediaPlayer != null && seq == playbackSeq
                             && token == seekAudioToken && seekAudioWaitingConverge) {
@@ -1865,18 +2029,17 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                 long t = ev.getTimeChanged();
                 long now = SystemClock.elapsedRealtime();
                 boolean waitingResume = resumeSeekPending || (!pendingResumeApplied && pendingResumeMs > 0L);
-                if (!volumeRampDone && mediaPlayingEventReceived && !waitingResume && (voutReceived || t >= 50L)) {
+                if (!volumeRampDone && mediaPlayingEventReceived && !waitingResume && (voutReceived || t >= 450L)) {
                     volumeRampDone = true;
-                    rampVolumeIn(playbackSeq, 90L);
+                    rampVolumeIn(playbackSeq, 60L);
                 } else if (!volumeRampDone) {
                     try { mMediaPlayer.setVolume(0); } catch (Exception ignored) {}
                 } else if (seekAudioWaitingConverge && !isMuted && !isDraggingSeek && !isSwipeSeeking) {
-                    boolean settledTime = (now - seekAudioDispatchedAtMs) >= 90L
-                            && (Math.abs(t - seekAudioWaitTargetMs) <= 12_000L
-                            || !seekCoordinator.shouldIgnoreTimeChanged(t, now));
+                    boolean settledTime = (now - seekAudioDispatchedAtMs) >= 120L
+                            && Math.abs(t - seekAudioWaitTargetMs) <= 2500L;
                     if (settledTime) {
                         seekAudioWaitingConverge = false;
-                        fadeInSeekAudio(playbackSeq, seekAudioToken, 24L);
+                        fadeInSeekAudio(playbackSeq, seekAudioToken, 20L);
                     }
                 }
                 if (usingExternalSubtitle && activeExternalCues != null && subtitleOverlay != null) {
@@ -1893,9 +2056,11 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                 }
             } else if (ev.type == MediaPlayer.Event.Playing) {
                 mediaPlayingEventReceived = true;
-                isPausedByUser = false;
-                btnPlayPause.setImageResource(R.drawable.ic_pause);
-                updateMediaSessionState(PlaybackState.STATE_PLAYING);
+                if (!pendingPausedFrameRefresh) {
+                    isPausedByUser = false;
+                    btnPlayPause.setImageResource(R.drawable.ic_pause);
+                    updateMediaSessionState(PlaybackState.STATE_PLAYING);
+                }
                 applyPreferredLanguageTracks();
                 long len = Math.max(totalLen, mMediaPlayer.getLength());
                 if (len > 0 && len != totalLen) {
@@ -1905,11 +2070,25 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                 if (!pendingResumeApplied && pendingResumeMs > 0L && (len <= 0 || pendingResumeMs < len - 1500L)) {
                     pendingResumeApplied = true;
                     resumeSeekPending = false;
-                    mMediaPlayer.setVolume(0);
-                    SeekCoordinator.SeekAction action = seekCoordinator.requestSeek(
-                            pendingResumeMs, len, SystemClock.elapsedRealtime(), true);
-                    updateSeekUi(action.targetMs, len);
-                    performSeekWithAntiPop(action.targetMs, true, 160L);
+                    long curT = Math.max(0L, mMediaPlayer.getTime());
+                    if (usedStartTimeOption && (curT >= 1500L || pendingResumeMs <= 6000L)) {
+                        updateSeekUi(curT > 0L ? curT : pendingResumeMs, len);
+                        if (!volumeRampDone) {
+                            volumeRampHandler.removeCallbacksAndMessages(null);
+                            volumeRampHandler.postDelayed(() -> {
+                                if (!isFinishing() && !isDestroyed() && mMediaPlayer != null && seq == playbackSeq && !volumeRampDone) {
+                                    volumeRampDone = true;
+                                    rampVolumeIn(seq, 60L);
+                                }
+                            }, 180L);
+                        }
+                    } else {
+                        mMediaPlayer.setVolume(0);
+                        SeekCoordinator.SeekAction action = seekCoordinator.requestSeek(
+                                pendingResumeMs, len, SystemClock.elapsedRealtime(), true);
+                        updateSeekUi(action.targetMs, len);
+                        performSeekWithAntiPop(action.targetMs, true, 160L);
+                    }
                 } else if (!volumeRampDone) {
                     pendingResumeApplied = true;
                     resumeSeekPending = false;
@@ -1918,10 +2097,11 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                     volumeRampHandler.postDelayed(() -> {
                         if (!isFinishing() && !isDestroyed() && mMediaPlayer != null && seq == playbackSeq && !volumeRampDone) {
                             volumeRampDone = true;
-                            rampVolumeIn(seq, 80L);
+                            rampVolumeIn(seq, 60L);
                         }
                     }, 320L);
-                } else if (!isPausedByUser && !isMuted && !isDraggingSeek && !isSwipeSeeking && !seekAudioWaitingConverge) {
+                } else if (!pendingPausedFrameRefresh && !isPausedByUser && !isMuted
+                        && !isDraggingSeek && !isSwipeSeeking && !seekAudioWaitingConverge && !isVolumeRamping && volumeRampDone) {
                     try { mMediaPlayer.setVolume(volumeBoost); } catch (Exception ignored) {}
                 }
             } else if (ev.type == MediaPlayer.Event.Paused) {
@@ -1961,6 +2141,15 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             } else if (ev.type == MediaPlayer.Event.Vout && ev.getVoutCount() > 0) {
                 voutReceived = true;
                 handler.removeCallbacks(hwFallbackWatchdogRun);
+                if (pendingPausedFrameRefresh && mMediaPlayer != null) {
+                    pendingPausedFrameRefresh = false;
+                    handler.removeCallbacks(pendingPausedFramePauseRun);
+                    try { mMediaPlayer.setVolume(0); } catch (Exception ignored) {}
+                    try { mMediaPlayer.pause(); } catch (Exception ignored) {}
+                    isPausedByUser = true;
+                    if (btnPlayPause != null) btnPlayPause.setImageResource(R.drawable.ic_play);
+                    updateMediaSessionState(PlaybackState.STATE_PAUSED);
+                }
                 if (prefs.getOrientationMode() == 0 && PlaylistHolder.currentIndex >= 0 && PlaylistHolder.currentIndex < PlaylistHolder.currentList.size()) {
                     VideoItem cur = PlaylistHolder.currentList.get(PlaylistHolder.currentIndex);
                     if (cur.width <= 0 || cur.height <= 0) {
@@ -3284,7 +3473,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         }
         if (!prefs.isGestureTap()) return;
         if (controlsOverlay.getVisibility() == View.VISIBLE) {
-            hideControlsImmediately();
+            hideControlsOnTap();
         } else {
             showControls();
         }
@@ -3298,10 +3487,22 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
 
     private void showControls() {
         if (isModalOpen || isLocked || PlayerOverlayHelper.isAnyOverlayOpen(this)) return;
+        handler.removeCallbacks(hideRun);
         showSystemBars();
-        controlsOverlay.setVisibility(View.VISIBLE);
+        if (controlsOverlay != null) {
+            controlsOverlay.animate().cancel();
+            controlsOverlay.setAlpha(0f);
+            controlsOverlay.setVisibility(View.VISIBLE);
+        }
+        updateSubtitleHudClearanceForState(true, true);
         updateStartOverPosition(true);
-        updateSubtitleHudClearance(true);
+        if (controlsOverlay != null) {
+            controlsOverlay.animate()
+                    .alpha(1f)
+                    .setDuration(130L)
+                    .setStartDelay(70L)
+                    .start();
+        }
         scheduleHide();
     }
 
@@ -3371,6 +3572,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     }
     @Override public void applyEqualizer(MediaPlayer.Equalizer eq, int presetIdx) {
         eqPresetIndex = presetIdx;
+        lastAppliedEqHash = Integer.MIN_VALUE;
         if (mMediaPlayer != null) {
             if (volumeBoost > 100 && !isMuted) {
                 applyBoostedEqualizerForVolume(volumeBoost);
@@ -3451,9 +3653,14 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     // --- PlayerOverlayHelper.Host implementation ---
     @Override public void onOverlayDrawerOpened() {
         handler.removeCallbacks(hideRun);
-        if (controlsOverlay != null) controlsOverlay.setVisibility(View.GONE);
+        collapseQuickTools(false);
+        if (controlsOverlay != null) {
+            controlsOverlay.animate().cancel();
+            controlsOverlay.setAlpha(1f);
+            controlsOverlay.setVisibility(View.GONE);
+        }
         hideStartOverPill(false);
-        updateSubtitleHudClearance(false);
+        updateSubtitleHudClearanceForState(false, false);
         hideSystemUI();
     }
     @Override public void onOverlayDrawerClosed() {
@@ -3634,11 +3841,56 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         super.onBackPressed();
     }
 
+    private void handleSurfacesRestoredFromBackground() {
+        leftToBackground = false;
+        if (mMediaPlayer == null || isFinishing() || isDestroyed()) return;
+        if (mVideoLayout != null && mVideoLayout.getWidth() > 0 && mVideoLayout.getHeight() > 0) {
+            mMediaPlayer.getVLCVout().setWindowSize(mVideoLayout.getWidth(), mVideoLayout.getHeight());
+        }
+        mMediaPlayer.updateVideoSurfaces();
+        applyRatioMode();
+        applyVideoTransform();
+        if (resumeAfterBackground) {
+            resumeAfterBackground = false;
+            resumePlayback();
+        } else if (isPausedByUser) {
+            renderPausedFrameSilently();
+        }
+    }
+
+    private void renderPausedFrameSilently() {
+        if (mMediaPlayer == null || !hasStartedPlayback || isFinishing() || isDestroyed()) return;
+        pendingPausedFrameRefresh = true;
+        handler.removeCallbacks(pendingPausedFramePauseRun);
+        final int seq = playbackSeq;
+        try { mMediaPlayer.setVolume(0); } catch (Exception ignored) {}
+        try { mMediaPlayer.play(); } catch (Exception ignored) {}
+        pendingPausedFramePauseRun = () -> {
+            if (isFinishing() || isDestroyed() || mMediaPlayer == null || seq != playbackSeq) return;
+            if (pendingPausedFrameRefresh) {
+                pendingPausedFrameRefresh = false;
+                try { mMediaPlayer.setVolume(0); } catch (Exception ignored) {}
+                try { mMediaPlayer.pause(); } catch (Exception ignored) {}
+                isPausedByUser = true;
+                if (btnPlayPause != null) btnPlayPause.setImageResource(R.drawable.ic_play);
+                updateMediaSessionState(PlaybackState.STATE_PAUSED);
+            }
+        };
+        handler.postDelayed(pendingPausedFramePauseRun, 140L);
+    }
+
     @Override
     protected void onStart() {
         super.onStart();
-        if (mMediaPlayer != null && mVideoLayout != null && !mMediaPlayer.getVLCVout().areViewsAttached()) {
-            mMediaPlayer.attachViews(mVideoLayout, null, true, false);
+        if (mMediaPlayer != null && mVideoLayout != null) {
+            if (!mMediaPlayer.getVLCVout().areViewsAttached()) {
+                mMediaPlayer.attachViews(mVideoLayout, null, true, false);
+                if (mVideoLayout.getWidth() > 0 && mVideoLayout.getHeight() > 0) {
+                    mMediaPlayer.getVLCVout().setWindowSize(mVideoLayout.getWidth(), mVideoLayout.getHeight());
+                }
+            } else if (leftToBackground && surfacesCreated) {
+                handleSurfacesRestoredFromBackground();
+            }
         }
     }
 
@@ -3648,16 +3900,31 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         applyControlCustomizations();
         if (subtitleOverlay != null) subtitleOverlay.applyAppearance();
         if (isMuted) applyMuteState();
+        if (!leftToBackground && resumeAfterBackground) {
+            resumeAfterBackground = false;
+            if (mMediaPlayer != null && hasStartedPlayback) {
+                resumePlayback();
+            }
+        }
     }
 
     @Override
     protected void onPause() {
         super.onPause();
+        handler.removeCallbacks(pendingPausedFramePauseRun);
+        pendingPausedFrameRefresh = false;
         saveCurrentPos();
         boolean pip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode();
-        if (!isBgPlay && !pip) {
-            if (mMediaPlayer != null && mMediaPlayer.isPlaying()) {
-                pausePlayback();
+        if (!isBgPlay && !pip && !isChangingConfigurations()) {
+            boolean wasPlaying = mMediaPlayer != null && (!isPausedByUser || mMediaPlayer.isPlaying());
+            if (!leftToBackground) {
+                resumeAfterBackground = wasPlaying;
+            }
+            if (mMediaPlayer != null) {
+                backgroundSavedPosMs = seekCoordinator.getAnchorTime(mMediaPlayer.getTime(), SystemClock.elapsedRealtime());
+                if (wasPlaying || mMediaPlayer.isPlaying()) {
+                    pausePlayback();
+                }
             }
         }
     }
@@ -3666,8 +3933,12 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     protected void onStop() {
         super.onStop();
         boolean pip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode();
-        if (!isBgPlay && !pip && !isChangingConfigurations() && mMediaPlayer != null && mMediaPlayer.getVLCVout().areViewsAttached()) {
-            mMediaPlayer.detachViews();
+        if (!isBgPlay && !pip && !isChangingConfigurations() && mMediaPlayer != null) {
+            leftToBackground = true;
+            surfacesCreated = false;
+            if (mMediaPlayer.getVLCVout().areViewsAttached()) {
+                mMediaPlayer.detachViews();
+            }
         }
     }
 
@@ -3677,6 +3948,8 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         playbackSeq++;
         pausePlaySeq++;
         seekAudioToken++;
+        isVolumeRamping = false;
+        pendingPausedFrameRefresh = false;
         pendingPlayStartRun = null;
         volumeRampHandler.removeCallbacksAndMessages(null);
         seekVolumeHandler.removeCallbacksAndMessages(null);
@@ -3694,6 +3967,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         if (focusListener != null) {
             AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
             if (am != null) am.abandonAudioFocus(focusListener);
+            hasAudioFocus = false;
         }
         if (mMediaPlayer != null) {
             mMediaPlayer.setVolume(0);

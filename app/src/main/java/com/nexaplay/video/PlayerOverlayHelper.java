@@ -86,8 +86,8 @@ final class PlayerOverlayHelper {
 
     private static final List<QuickToolDef> DEFAULT_TOOLS = Arrays.asList(
             new QuickToolDef("rotate", "Rotate Screen", R.drawable.ic_rotate, true),
-            new QuickToolDef("mute", "Mute Audio", R.drawable.ic_volume, true),
             new QuickToolDef("bgplay", "Background Play", R.drawable.ic_headphone, true),
+            new QuickToolDef("mute", "Mute Audio", R.drawable.ic_volume, true),
             new QuickToolDef("speed", "Speed", R.drawable.ic_speed, true),
             new QuickToolDef("eq", "Equalizer", R.drawable.ic_eq_bars, true),
             new QuickToolDef("screenshot", "Screenshot", R.drawable.ic_screenshot, true),
@@ -161,7 +161,7 @@ final class PlayerOverlayHelper {
             }
         }
 
-        int primaryCap = 5;
+        int primaryCap = 4;
         int btnSz = UiHelper.dp(act, isLandscape ? 40 : 36);
         int gap = UiHelper.dp(act, isLandscape ? 10 : 8);
         for (int i = 0; i < visible.size(); i++) {

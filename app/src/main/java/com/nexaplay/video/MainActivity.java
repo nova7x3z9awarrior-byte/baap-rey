@@ -223,7 +223,13 @@ public class MainActivity extends AppCompatActivity {
         styleSearchView();
 
         btnBackMain.setOnClickListener(v -> {
-            saveCurrentScrollState();
+            if (openFolder != null && openFolder.name != null) {
+                String folderKey = "F:" + openFolder.name;
+                scrollStates.remove(folderKey);
+                headerExpandedStates.remove(folderKey);
+            } else {
+                saveCurrentScrollState();
+            }
             selectedFolderNames.clear();
             selectedPaths.clear();
             if (searchView.getVisibility() == View.VISIBLE || searchHasText) closeSearch();
@@ -849,11 +855,31 @@ public class MainActivity extends AppCompatActivity {
     private void restoreScrollStateForKey(String destKey, Parcelable fallbackState) {
         final Parcelable target = scrollStates.containsKey(destKey) ? scrollStates.get(destKey) : fallbackState;
         final Boolean wantExpanded = headerExpandedStates.get(destKey);
-        if (appBarLayout != null && wantExpanded != null) {
-            appBarLayout.setExpanded(wantExpanded, false);
+        if (appBarLayout != null) {
+            appBarLayout.setExpanded(wantExpanded == null || wantExpanded, false);
         }
-        if (target == null || recyclerView == null) return;
+        if (recyclerView == null) return;
         RecyclerView.LayoutManager lm = recyclerView.getLayoutManager();
+        if (target == null) {
+            if (lm instanceof LinearLayoutManager) {
+                ((LinearLayoutManager) lm).scrollToPositionWithOffset(0, 0);
+            } else {
+                recyclerView.scrollToPosition(0);
+            }
+            recyclerView.post(() -> {
+                if (isFinishing() || isDestroyed() || !destKey.equals(lastRenderKey)) return;
+                RecyclerView.LayoutManager postLm = recyclerView.getLayoutManager();
+                if (postLm instanceof LinearLayoutManager) {
+                    ((LinearLayoutManager) postLm).scrollToPositionWithOffset(0, 0);
+                } else {
+                    recyclerView.scrollToPosition(0);
+                }
+                if (appBarLayout != null) {
+                    appBarLayout.setExpanded(wantExpanded == null || wantExpanded, false);
+                }
+            });
+            return;
+        }
         if (lm != null) {
             lm.onRestoreInstanceState(target);
             recyclerView.post(() -> {
@@ -1101,7 +1127,11 @@ public class MainActivity extends AppCompatActivity {
 
         String destKey = currentDestKey();
         boolean sameDestination = destKey.equals(lastRenderKey);
-        if (!sameDestination && lastRenderKey != null && recyclerView.getLayoutManager() != null) {
+        boolean leavingFolderToHome = !sameDestination && lastRenderKey != null && lastRenderKey.startsWith("F:") && openFolder == null;
+        if (leavingFolderToHome) {
+            scrollStates.remove(lastRenderKey);
+            headerExpandedStates.remove(lastRenderKey);
+        } else if (!sameDestination && lastRenderKey != null && recyclerView.getLayoutManager() != null) {
             Parcelable leavingState = recyclerView.getLayoutManager().onSaveInstanceState();
             if (leavingState != null) scrollStates.put(lastRenderKey, leavingState);
             headerExpandedStates.put(lastRenderKey, currentHeaderExpanded);
@@ -1281,6 +1311,11 @@ public class MainActivity extends AppCompatActivity {
                 selectedFolderNames.clear();
                 selectedPaths.clear();
                 if (searchView.getVisibility() == View.VISIBLE || searchHasText) closeSearch();
+                if (f != null && f.name != null) {
+                    String folderKey = "F:" + f.name;
+                    scrollStates.remove(folderKey);
+                    headerExpandedStates.remove(folderKey);
+                }
                 openFolder = f;
                 renderLocal();
             }
@@ -2149,7 +2184,13 @@ public class MainActivity extends AppCompatActivity {
         else if (isSelectionActive()) clearSelections();
         else if (navMode == 1) { navMode = 0; renderLocal(); }
         else if (openFolder != null || category > 0 || filterSpec.isActive()) {
-            saveCurrentScrollState();
+            if (openFolder != null && openFolder.name != null) {
+                String folderKey = "F:" + openFolder.name;
+                scrollStates.remove(folderKey);
+                headerExpandedStates.remove(folderKey);
+            } else {
+                saveCurrentScrollState();
+            }
             openFolder = null;
             category = 0;
             filterSpec.reset();

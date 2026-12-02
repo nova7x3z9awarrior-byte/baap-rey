@@ -192,8 +192,8 @@ public class PrefsManager {
     public void setSubSize(int sp) { p.edit().putInt("sub_size", Math.max(12, Math.min(56, sp))).apply(); }
     public boolean isSwAudioDecoder() { return p.getBoolean("sw_audio_decoder", false); }
     public void setSwAudioDecoder(boolean v) { p.edit().putBoolean("sw_audio_decoder", v).apply(); }
-    public String getQuickToolsConfig() { return p.getString("quick_tools_cfg_v2", ""); }
-    public void setQuickToolsConfig(String cfg) { p.edit().putString("quick_tools_cfg_v2", cfg == null ? "" : cfg).apply(); }
+    public String getQuickToolsConfig() { return p.getString("quick_tools_cfg_v3", ""); }
+    public void setQuickToolsConfig(String cfg) { p.edit().putString("quick_tools_cfg_v3", cfg == null ? "" : cfg).apply(); }
 
     // --- Player Controls Customization (scale + X/Y dp offsets) ---
     public float getControlScale(String id) {

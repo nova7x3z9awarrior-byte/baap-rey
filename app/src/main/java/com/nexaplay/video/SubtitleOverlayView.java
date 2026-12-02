@@ -213,7 +213,11 @@ public class SubtitleOverlayView extends AppCompatTextView {
         this.hudVisible = hudVisible;
         this.hudSeekBarTopPx = seekBarTopInParentPx;
         if (changed || getVisibility() == VISIBLE) {
-            post(() -> applyPosition(animate));
+            if (getWidth() > 0 && getHeight() > 0) {
+                applyPosition(animate);
+            } else {
+                post(() -> applyPosition(animate));
+            }
         }
     }
 
@@ -261,7 +265,7 @@ public class SubtitleOverlayView extends AppCompatTextView {
         float transY = targetY - getTop();
         animate().cancel();
         if (animate) {
-            animate().translationX(transX).translationY(transY).setDuration(190).start();
+            animate().translationX(transX).translationY(transY).setDuration(150).start();
         } else {
             setTranslationX(transX);
             setTranslationY(transY);

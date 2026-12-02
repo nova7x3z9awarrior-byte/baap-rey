@@ -381,6 +381,19 @@
                         android:orientation="horizontal"
                         android:paddingVertical="4dp">
 
+                        <ImageView
+                            android:id="@+id/btnQuickToolsArrow"
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
+                            android:layout_marginEnd="8dp"
+                            android:background="@drawable/bg_player_tool_circle"
+                            android:clickable="true"
+                            android:contentDescription="Expand quick tools"
+                            android:focusable="true"
+                            android:padding="9dp"
+                            android:src="@drawable/ic_chevron_right_small"
+                            android:tint="#FFFFFF" />
+
                         <LinearLayout
                             android:id="@+id/quickToolsRow"
                             android:layout_width="wrap_content"
@@ -392,19 +405,11 @@
                             android:id="@+id/quickToolsExtraRow"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
+                            android:clipChildren="true"
+                            android:clipToPadding="true"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
                             android:visibility="gone" />
-
-                        <ImageView
-                            android:id="@+id/btnQuickToolsArrow"
-                            android:layout_width="34dp"
-                            android:layout_height="34dp"
-                            android:background="@drawable/bg_player_tool_circle"
-                            android:contentDescription="Expand quick tools"
-                            android:padding="9dp"
-                            android:src="@drawable/ic_chevron_right_small"
-                            android:tint="#FFFFFF" />
                     </LinearLayout>
                 </HorizontalScrollView>
             </LinearLayout>
