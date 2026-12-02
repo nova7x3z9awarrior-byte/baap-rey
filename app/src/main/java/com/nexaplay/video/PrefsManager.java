@@ -100,8 +100,22 @@ public class PrefsManager {
     public void setPreferredAudioLang(String l) { p.edit().putString("pref_audio_lang", l == null ? "" : l).apply(); }
     public String getPreferredSubLang() { return p.getString("pref_sub_lang", ""); }
     public void setPreferredSubLang(String l) { p.edit().putString("pref_sub_lang", l == null ? "" : l).apply(); }
-    public int getDefaultVolumeBoost() { return p.getInt("default_vol_boost_v2", 100); }
-    public void setDefaultVolumeBoost(int v) { p.edit().putInt("default_vol_boost_v2", Math.max(100, Math.min(200, v))).apply(); }
+    public int getMaxVolumeLimit() { return Math.max(100, Math.min(200, p.getInt("max_vol_limit_v3", 100))); }
+    public void setMaxVolumeLimit(int v) {
+        int clamped = Math.max(100, Math.min(200, v));
+        SharedPreferences.Editor ed = p.edit().putInt("max_vol_limit_v3", clamped);
+        if (getDefaultVolumeBoost() > clamped) {
+            ed.putInt("default_vol_boost_v2", clamped);
+        }
+        ed.apply();
+    }
+    public int getDefaultVolumeBoost() {
+        return Math.min(getMaxVolumeLimit(), Math.max(100, p.getInt("default_vol_boost_v2", 100)));
+    }
+    public void setDefaultVolumeBoost(int v) {
+        int clamped = Math.max(100, Math.min(getMaxVolumeLimit(), v));
+        p.edit().putInt("default_vol_boost_v2", clamped).apply();
+    }
 
     // --- Equalizer ---
     public int getEqPresetIndex() { return p.getInt("eq_preset_idx", 0); }

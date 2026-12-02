@@ -26,17 +26,35 @@ import java.util.ArrayList;
 import java.util.Locale;
 
 final class PlayerDialogsHelper {
+    static final class TrackEntry {
+        final int id;
+        final int groupIndex;
+        final int trackIndex;
+        final String label;
+        final boolean selected;
+
+        TrackEntry(int id, int groupIndex, int trackIndex, String label, boolean selected) {
+            this.id = id;
+            this.groupIndex = groupIndex;
+            this.trackIndex = trackIndex;
+            this.label = label;
+            this.selected = selected;
+        }
+    }
+
     interface Host {
         int beginModal();
         void endModal(int token);
         PrefsManager getPrefs();
-        MediaPlayer getMediaPlayer();
+        boolean hasActivePlayer();
+        java.util.List<TrackEntry> getTrackEntries(boolean isAudio);
+        void selectTrackEntry(boolean isAudio, @androidx.annotation.Nullable TrackEntry entry);
         long getCurrentPositionMs();
         long getTotalLengthMs();
         VideoItem getCurrentItem();
         void seekImmediate(long posMs);
         void showHud(String msg);
-        void applyEqualizer(MediaPlayer.Equalizer eq, int presetIdx);
+        void applyEqualizerConfig(int presetIdx, float preAmp, float[] bandAmps);
         void onSubtitleStyleChanged();
         void onSubtitlePreviewChanged();
         void onControlsLayoutChanged();
@@ -64,13 +82,12 @@ final class PlayerDialogsHelper {
     private PlayerDialogsHelper() {}
 
     static void showTrackDialog(PlayerActivity act, Host host, boolean isAudio) {
-        MediaPlayer mp = host.getMediaPlayer();
-        if (mp == null) return;
+        if (!host.hasActivePlayer()) return;
         final int token = host.beginModal();
         PrefsManager prefs = host.getPrefs();
         int accent = prefs.getAccentColor();
-        MediaPlayer.TrackDescription[] tracks = isAudio ? mp.getAudioTracks() : mp.getSpuTracks();
-        if (tracks == null) tracks = new MediaPlayer.TrackDescription[0];
+        java.util.List<TrackEntry> tracks = host.getTrackEntries(isAudio);
+        if (tracks == null) tracks = new ArrayList<>();
 
         BottomSheetDialog bs = new BottomSheetDialog(act);
         View root = act.getLayoutInflater().inflate(R.layout.dialog_tracks, null);
@@ -83,8 +100,8 @@ final class PlayerDialogsHelper {
 
         TextView tvBadge = root.findViewById(R.id.tvTrackBadgeCount);
         if (tvBadge != null) {
-            if (tracks.length > 0) {
-                tvBadge.setText(tracks.length + (tracks.length == 1 ? " track" : " tracks"));
+            if (!tracks.isEmpty()) {
+                tvBadge.setText(tracks.size() + (tracks.size() == 1 ? " track" : " tracks"));
                 tvBadge.setVisibility(View.VISIBLE);
             } else {
                 tvBadge.setVisibility(View.GONE);
@@ -103,12 +120,13 @@ final class PlayerDialogsHelper {
         });
 
         LinearLayout list = root.findViewById(R.id.trackListContainer);
-        int currentId = isAudio ? mp.getAudioTrack() : mp.getSpuTrack();
-        for (MediaPlayer.TrackDescription td : tracks) {
-            boolean selected = td.id == currentId;
-            String nm = td.name == null || td.name.trim().isEmpty()
+        boolean anySelected = false;
+        for (TrackEntry td : tracks) {
+            if (td.selected) anySelected = true;
+            boolean selected = td.selected;
+            String nm = td.label == null || td.label.trim().isEmpty()
                     ? (isAudio ? "Audio Track" : "Subtitle")
-                    : td.name.trim();
+                    : td.label.trim();
 
             LinearLayout row = new LinearLayout(act);
             row.setOrientation(LinearLayout.HORIZONTAL);
@@ -150,18 +168,14 @@ final class PlayerDialogsHelper {
             }
 
             row.setOnClickListener(v -> {
-                MediaPlayer curMp = host.getMediaPlayer();
-                if (curMp != null) {
-                    if (isAudio) curMp.setAudioTrack(td.id);
-                    else curMp.setSpuTrack(td.id);
-                    host.showHud((isAudio ? "Audio: " : "Subtitle: ") + nm);
-                }
+                host.selectTrackEntry(isAudio, td);
+                host.showHud((isAudio ? "Audio: " : "Subtitle: ") + nm);
                 bs.dismiss();
             });
             list.addView(row);
         }
 
-        if (tracks.length == 0) {
+        if (tracks.isEmpty()) {
             TextView empty = new TextView(act);
             empty.setText(isAudio ? "No audio tracks available" : "No subtitles found");
             empty.setTextColor(0xFF858992);
@@ -169,6 +183,24 @@ final class PlayerDialogsHelper {
             int p = UiHelper.dp(act, 10);
             empty.setPadding(p, p, p, p);
             list.addView(empty);
+        } else {
+            LinearLayout disableRow = new LinearLayout(act);
+            disableRow.setOrientation(LinearLayout.HORIZONTAL);
+            disableRow.setGravity(Gravity.CENTER_VERTICAL);
+            disableRow.setMinimumHeight(UiHelper.dp(act, 50));
+            disableRow.setPadding(UiHelper.dp(act, 14), UiHelper.dp(act, 8), UiHelper.dp(act, 14), UiHelper.dp(act, 8));
+            disableRow.setBackgroundResource(android.R.drawable.list_selector_background);
+            TextView tvDis = new TextView(act);
+            tvDis.setText("Disable");
+            tvDis.setTextColor(!anySelected ? 0xFFF2F3F5 : 0xFFA1A4AC);
+            tvDis.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+            disableRow.addView(tvDis);
+            disableRow.setOnClickListener(v -> {
+                host.selectTrackEntry(isAudio, null);
+                host.showHud(isAudio ? "Audio Disabled" : "Subtitles Disabled");
+                bs.dismiss();
+            });
+            list.addView(disableRow);
         }
 
         TextView tvSync = root.findViewById(R.id.tvTrackSyncLabel);
@@ -317,7 +349,6 @@ final class PlayerDialogsHelper {
     static void showEqualizerSheet(PlayerActivity act, Host host) {
         final int token = host.beginModal();
         PrefsManager prefs = host.getPrefs();
-        MediaPlayer mp = host.getMediaPlayer();
         BottomSheetDialog bs = new BottomSheetDialog(act);
         View root = act.getLayoutInflater().inflate(R.layout.sheet_equalizer, null);
         bs.setContentView(root);
@@ -350,18 +381,14 @@ final class PlayerDialogsHelper {
         Runnable pushEqToPlayer = () -> {
             if (!swEnabled.isChecked()) {
                 prefs.setEqPresetIndex(0);
-                host.applyEqualizer(null, 0);
+                host.applyEqualizerConfig(0, 12f, null);
                 return;
-            }
-            MediaPlayer.Equalizer eq = MediaPlayer.Equalizer.create();
-            eq.setPreAmp(curPreAmp[0]);
-            for (int i = 0; i < bandCount; i++) {
-                eq.setAmp(i, curAmps[i]);
             }
             prefs.setEqPreAmp(curPreAmp[0]);
             prefs.setEqBandAmps(curAmps);
-            prefs.setEqPresetIndex(curPreset[0] == 0 ? -1 : curPreset[0]);
-            host.applyEqualizer(eq, curPreset[0] == 0 ? -1 : curPreset[0]);
+            int pIdx = curPreset[0] == 0 ? -1 : curPreset[0];
+            prefs.setEqPresetIndex(pIdx);
+            host.applyEqualizerConfig(pIdx, curPreAmp[0], curAmps);
         };
 
         Runnable syncSliders = () -> {
@@ -440,7 +467,7 @@ final class PlayerDialogsHelper {
             prefs.setEqPreAmp(12f);
             prefs.setEqBandAmps(curAmps);
             prefs.setEqPresetIndex(0);
-            host.applyEqualizer(null, 0);
+            host.applyEqualizerConfig(0, 12f, null);
             host.showHud("EQ: Flat");
         });
 
@@ -476,7 +503,7 @@ final class PlayerDialogsHelper {
                             swEnabled.setChecked(false);
                             syncSliders.run();
                             prefs.setEqPresetIndex(0);
-                            host.applyEqualizer(null, 0);
+                            host.applyEqualizerConfig(0, 12f, null);
                             host.showHud("EQ: Flat");
                         } else if (w <= c) {
                             curPreset[0] = w;
@@ -488,7 +515,7 @@ final class PlayerDialogsHelper {
                             prefs.setEqPresetIndex(w);
                             prefs.setEqPreAmp(curPreAmp[0]);
                             prefs.setEqBandAmps(curAmps);
-                            host.applyEqualizer(eq, w);
+                            host.applyEqualizerConfig(w, curPreAmp[0], curAmps);
                             host.showHud("EQ: " + labels.get(w));
                         } else {
                             String customName = customNames.get(w - 1 - c);

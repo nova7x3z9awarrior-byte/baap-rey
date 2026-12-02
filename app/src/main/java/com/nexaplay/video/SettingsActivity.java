@@ -157,8 +157,21 @@ public class SettingsActivity extends AppCompatActivity {
         addC(R.drawable.ic_speed, "Default playback speed", speedOpts, speedIdx, i -> prefs.setDefaultSpeed(speedVals[i]));
         addS(R.drawable.ic_speed, "Pitch preservation", "Keep natural voice tone when changing speed", prefs.isPitchPreserveSpeed(), v -> prefs.raw().edit().putBoolean("pitch_preserve", v).apply());
         int[] boostVals = {100, 125, 150, 175, 200};
-        String[] boostOpts = {"100% (Default)", "125%", "150%", "175%", "200%"};
-        addC(R.drawable.ic_volume, "Default volume boost", boostOpts, idx(boostVals, prefs.getDefaultVolumeBoost()), i -> prefs.setDefaultVolumeBoost(boostVals[i]));
+        String[] limitOpts = {"100% (Default)", "125%", "150%", "175%", "200%"};
+        addC(R.drawable.ic_volume, "Maximum volume limit", limitOpts, idx(boostVals, prefs.getMaxVolumeLimit()), i -> {
+            prefs.setMaxVolumeLimit(boostVals[i]);
+            buildRows();
+        });
+        int maxLimit = prefs.getMaxVolumeLimit();
+        int allowedCount = 1;
+        for (int i = 1; i < boostVals.length; i++) if (boostVals[i] <= maxLimit) allowedCount++;
+        String[] availBoostOpts = new String[allowedCount];
+        int[] availBoostVals = new int[allowedCount];
+        for (int i = 0; i < allowedCount; i++) {
+            availBoostOpts[i] = limitOpts[i];
+            availBoostVals[i] = boostVals[i];
+        }
+        addC(R.drawable.ic_volume, "Default volume level", availBoostOpts, idx(availBoostVals, prefs.getDefaultVolumeBoost()), i -> prefs.setDefaultVolumeBoost(availBoostVals[i]));
         String[] langCodes = {"", "en", "ur", "hi", "ar", "ja", "es"};
         String[] langLabels = {"No language preference", "English (en)", "Urdu (ur)", "Hindi (hi)", "Arabic (ar)", "Japanese (ja)", "Spanish (es)"};
         int aLangIdx = 0;

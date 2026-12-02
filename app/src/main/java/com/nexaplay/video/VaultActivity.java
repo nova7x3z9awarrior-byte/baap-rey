@@ -378,6 +378,7 @@ public class VaultActivity extends AppCompatActivity {
                 PlaylistHolder.currentIndex = pos;
                 PlaylistHolder.startInBg = false;
                 startActivity(new Intent(VaultActivity.this, PlayerActivity.class));
+                overridePendingTransition(R.anim.player_fade_in, 0);
             }
             @Override public void onMore(VideoItem item, View anchor) {
                 PopupMenu pm = UiHelper.popupMenu(VaultActivity.this, anchor);

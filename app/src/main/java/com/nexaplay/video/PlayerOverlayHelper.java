@@ -18,7 +18,6 @@ import android.widget.TextView;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
-import org.videolan.libvlc.MediaPlayer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -64,7 +63,6 @@ final class PlayerOverlayHelper {
         @Nullable String getExternalSubtitleName();
         boolean isUsingExternalSubtitle();
         void selectExternalSubtitle();
-        void selectEmbeddedSubtitleTrack(int trackId, String trackName);
         int getSubSpeedPercent();
         void setSubSpeedPercent(int pct);
         void resetSubtitlePosition();
@@ -367,28 +365,27 @@ final class PlayerOverlayHelper {
     static void showAudioDrawer(PlayerActivity act, Host host) {
         FrameLayout backdrop = act.findViewById(R.id.rightDrawerBackdrop);
         LinearLayout content = act.findViewById(R.id.rightDrawerContent);
-        MediaPlayer mp = host.getMediaPlayer();
-        if (backdrop == null || content == null || mp == null) return;
+        if (backdrop == null || content == null || !host.hasActivePlayer()) return;
 
         host.onOverlayDrawerOpened();
         content.removeAllViews();
         content.addView(makeDrawerTitle(act, "Audio Track"));
 
-        MediaPlayer.TrackDescription[] tracks = mp.getAudioTracks();
-        int curId = mp.getAudioTrack();
+        java.util.List<PlayerDialogsHelper.TrackEntry> tracks = host.getTrackEntries(true);
+        boolean anySelected = false;
         if (tracks != null) {
-            for (MediaPlayer.TrackDescription td : tracks) {
-                if (td.id < 0) continue;
-                String nm = (td.name == null || td.name.trim().isEmpty()) ? ("Audio Track " + td.id) : td.name.trim();
-                content.addView(makeRadioRow(act, nm, td.id == curId, v -> {
-                    mp.setAudioTrack(td.id);
+            for (PlayerDialogsHelper.TrackEntry td : tracks) {
+                if (td.selected) anySelected = true;
+                String nm = (td.label == null || td.label.trim().isEmpty()) ? ("Audio Track " + td.id) : td.label.trim();
+                content.addView(makeRadioRow(act, nm, td.selected, v -> {
+                    host.selectTrackEntry(true, td);
                     dismissRightDrawer(act, host);
                     host.showHud("Audio: " + nm);
                 }));
             }
         }
-        content.addView(makeRadioRow(act, "Disable", curId < 0, v -> {
-            mp.setAudioTrack(-1);
+        content.addView(makeRadioRow(act, "Disable", !anySelected, v -> {
+            host.selectTrackEntry(true, null);
             dismissRightDrawer(act, host);
             host.showHud("Audio Disabled");
         }));
@@ -449,8 +446,7 @@ final class PlayerOverlayHelper {
     static void showSubtitleDrawer(PlayerActivity act, Host host) {
         FrameLayout backdrop = act.findViewById(R.id.rightDrawerBackdrop);
         LinearLayout content = act.findViewById(R.id.rightDrawerContent);
-        MediaPlayer mp = host.getMediaPlayer();
-        if (backdrop == null || content == null || mp == null) return;
+        if (backdrop == null || content == null || !host.hasActivePlayer()) return;
 
         host.onOverlayDrawerOpened();
         content.removeAllViews();
@@ -458,7 +454,7 @@ final class PlayerOverlayHelper {
 
         String extName = host.getExternalSubtitleName();
         boolean usingExt = host.isUsingExternalSubtitle();
-        int curSpu = mp.getSpuTrack();
+        boolean anyEmbeddedSelected = false;
 
         if (extName != null && !extName.isEmpty()) {
             content.addView(makeRadioRow(act, extName, usingExt, v -> {
@@ -468,23 +464,23 @@ final class PlayerOverlayHelper {
             }));
         }
 
-        MediaPlayer.TrackDescription[] tracks = mp.getSpuTracks();
+        java.util.List<PlayerDialogsHelper.TrackEntry> tracks = host.getTrackEntries(false);
         if (tracks != null) {
-            for (MediaPlayer.TrackDescription td : tracks) {
-                if (td.id < 0) continue;
-                String nm = (td.name == null || td.name.trim().isEmpty()) ? ("Subtitle Track " + td.id) : td.name.trim();
-                boolean selected = !usingExt && td.id == curSpu;
+            for (PlayerDialogsHelper.TrackEntry td : tracks) {
+                String nm = (td.label == null || td.label.trim().isEmpty()) ? ("Subtitle Track " + td.id) : td.label.trim();
+                boolean selected = !usingExt && td.selected;
+                if (selected) anyEmbeddedSelected = true;
                 content.addView(makeRadioRow(act, nm, selected, v -> {
-                    host.selectEmbeddedSubtitleTrack(td.id, nm);
+                    host.selectTrackEntry(false, td);
                     dismissRightDrawer(act, host);
                     host.showHud("Subtitle: " + nm);
                 }));
             }
         }
 
-        boolean disabled = !usingExt && curSpu < 0;
+        boolean disabled = !usingExt && !anyEmbeddedSelected;
         content.addView(makeRadioRow(act, "Disable", disabled, v -> {
-            host.selectEmbeddedSubtitleTrack(-1, "Disable");
+            host.selectTrackEntry(false, null);
             dismissRightDrawer(act, host);
             host.showHud("Subtitles Disabled");
         }));
@@ -552,13 +548,22 @@ final class PlayerOverlayHelper {
 
         PrefsManager prefs = host.getPrefs();
         int curBoost = host.getVolumeBoost();
+        int maxLimit = prefs.getMaxVolumeLimit();
         int[] boosts = {100, 125, 150, 175, 200};
         for (int b : boosts) {
-            content.addView(makeRadioRow(act, "Volume " + b + "%", curBoost == b, v -> {
+            boolean allowed = b <= maxLimit;
+            String lbl = allowed ? ("Volume " + b + "%") : ("Volume " + b + "% (Settings Limit: " + maxLimit + "%)");
+            View row = makeRadioRow(act, lbl, curBoost == b, v -> {
+                if (!allowed) {
+                    host.showHud("Max Volume locked at " + maxLimit + "% (Change in Settings)");
+                    return;
+                }
                 host.setVolumeBoost(b);
                 dismissRightDrawer(act, host);
                 host.showHud("Volume: " + b + "%");
-            }));
+            });
+            if (!allowed) row.setAlpha(0.45f);
+            content.addView(row);
         }
 
         content.addView(makeDrawerDivider(act));
@@ -566,35 +571,27 @@ final class PlayerOverlayHelper {
         int curEq = prefs.getEqPresetIndex();
         content.addView(makeRadioRow(act, "Flat (Off)", curEq == 0, v -> {
             prefs.setEqPresetIndex(0);
-            host.applyEqualizer(null, 0);
+            host.applyEqualizerConfig(0, 12f, null);
             dismissRightDrawer(act, host);
             host.showHud("EQ: Flat");
         }));
 
         content.addView(makeRadioRow(act, "Bass Boost", curEq == -2, v -> {
-            int bandCount = Math.max(10, MediaPlayer.Equalizer.getBandCount());
             float[] boost = {8f, 6.5f, 4.5f, 2f, 0f, 0f, 0f, 1f, 2f, 2f};
-            MediaPlayer.Equalizer eq = MediaPlayer.Equalizer.create();
-            eq.setPreAmp(12f);
-            for (int i = 0; i < bandCount; i++) eq.setAmp(i, i < boost.length ? boost[i] : 0f);
             prefs.setEqPreAmp(12f);
             prefs.setEqBandAmps(boost);
             prefs.setEqPresetIndex(-2);
-            host.applyEqualizer(eq, -2);
+            host.applyEqualizerConfig(-2, 12f, boost);
             dismissRightDrawer(act, host);
             host.showHud("EQ: Bass Boost");
         }));
 
         content.addView(makeRadioRow(act, "Vocal Clarity", curEq == -3, v -> {
-            int bandCount = Math.max(10, MediaPlayer.Equalizer.getBandCount());
             float[] boost = {-2f, -1f, 0f, 2f, 4.5f, 6f, 6.5f, 5f, 4f, 3f};
-            MediaPlayer.Equalizer eq = MediaPlayer.Equalizer.create();
-            eq.setPreAmp(12f);
-            for (int i = 0; i < bandCount; i++) eq.setAmp(i, i < boost.length ? boost[i] : 0f);
             prefs.setEqPreAmp(12f);
             prefs.setEqBandAmps(boost);
             prefs.setEqPresetIndex(-3);
-            host.applyEqualizer(eq, -3);
+            host.applyEqualizerConfig(-3, 12f, boost);
             dismissRightDrawer(act, host);
             host.showHud("EQ: Vocal Clarity");
         }));

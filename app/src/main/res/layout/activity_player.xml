@@ -6,11 +6,25 @@
     android:clipChildren="true"
     android:keepScreenOn="true">
 
-    <org.videolan.libvlc.util.VLCVideoLayout
-        android:id="@+id/vlcVideoLayout"
+    <FrameLayout
+        android:id="@+id/videoStageContainer"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:fitsSystemWindows="false" />
+        android:clipChildren="false">
+
+        <TextureView
+            android:id="@+id/exoTextureView"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:layout_gravity="center" />
+
+        <org.videolan.libvlc.util.VLCVideoLayout
+            android:id="@+id/vlcVideoLayout"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:fitsSystemWindows="false"
+            android:visibility="gone" />
+    </FrameLayout>
 
     <View
         android:id="@+id/nightOverlay"

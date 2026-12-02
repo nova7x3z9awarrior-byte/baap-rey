@@ -2114,7 +2114,7 @@ public class MainActivity extends AppCompatActivity {
             i.putExtra("known_height", chosen.height);
         }
         startActivity(i);
-        overridePendingTransition(0, 0);
+        overridePendingTransition(R.anim.player_fade_in, 0);
     }
 
     private void updateResumeFabVisibility() {
