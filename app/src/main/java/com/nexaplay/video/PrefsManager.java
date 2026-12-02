@@ -84,12 +84,12 @@ public class PrefsManager {
     public boolean isShowPlayerClock() { return p.getBoolean("show_player_clock", true); }
 
     // --- Audio Output & Reliability ---
-    // 0 = Auto (AudioTrack + Session Warmup), 1 = OpenSL ES, 2 = AudioTrack Direct
+    // 0 = Auto (AudioTrack Direct), 1 = OpenSL ES, 2 = AudioTrack Direct
     public int getAudioOutputMode() { return p.getInt("audio_output_mode", 0); }
     public void setAudioOutputMode(int m) { p.edit().putInt("audio_output_mode", m).apply(); }
-    public boolean isStartupFadeEnabled() { return p.getBoolean("startup_fade_in", true); }
-    public void setStartupFadeEnabled(boolean v) { p.edit().putBoolean("startup_fade_in", v).apply(); }
-    public int getStartupFadeMs() { return p.getInt("startup_fade_ms", 280); }
+    public boolean isStartupFadeEnabled() { return p.getBoolean("startup_fade_in_v2", false); }
+    public void setStartupFadeEnabled(boolean v) { p.edit().putBoolean("startup_fade_in_v2", v).apply(); }
+    public int getStartupFadeMs() { return p.getInt("startup_fade_ms", 160); }
     public void setStartupFadeMs(int ms) { p.edit().putInt("startup_fade_ms", Math.max(80, Math.min(800, ms))).apply(); }
     public boolean isPauseOnNoisy() { return p.getBoolean("pause_on_noisy", true); }
     public boolean isPitchPreserveSpeed() { return p.getBoolean("pitch_preserve", true); }
@@ -100,8 +100,8 @@ public class PrefsManager {
     public void setPreferredAudioLang(String l) { p.edit().putString("pref_audio_lang", l == null ? "" : l).apply(); }
     public String getPreferredSubLang() { return p.getString("pref_sub_lang", ""); }
     public void setPreferredSubLang(String l) { p.edit().putString("pref_sub_lang", l == null ? "" : l).apply(); }
-    public int getDefaultVolumeBoost() { return p.getInt("default_vol_boost", 100); }
-    public void setDefaultVolumeBoost(int v) { p.edit().putInt("default_vol_boost", Math.max(100, Math.min(200, v))).apply(); }
+    public int getDefaultVolumeBoost() { return p.getInt("default_vol_boost_v2", 100); }
+    public void setDefaultVolumeBoost(int v) { p.edit().putInt("default_vol_boost_v2", Math.max(100, Math.min(200, v))).apply(); }
 
     // --- Equalizer ---
     public int getEqPresetIndex() { return p.getInt("eq_preset_idx", 0); }
