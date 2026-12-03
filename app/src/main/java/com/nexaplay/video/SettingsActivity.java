@@ -190,7 +190,7 @@ public class SettingsActivity extends AppCompatActivity {
         addC(R.drawable.ic_globe_outline, "Preferred subtitle language", langLabels, sLangIdx, i -> prefs.setPreferredSubLang(langCodes[i]));
         addC(R.drawable.ic_sub, "Subtitle font", new String[]{"Roboto", "Outfit", "Plus Jakarta Sans", "System Sans"}, prefs.getSubFont(), i -> prefs.setSubFont(i));
         int[] subSizeVals = {14, 20, 26, 32, 38, 44};
-        String[] subSizeLabels = {"14sp", "20sp", "26sp (Default)", "32sp", "38sp", "44sp"};
+        String[] subSizeLabels = {"14sp", "20sp (Default)", "26sp", "32sp", "38sp", "44sp"};
         addC(R.drawable.ic_sub, "Subtitle font size", subSizeLabels, idx(subSizeVals, prefs.getSubSize()), i -> prefs.setSubSize(subSizeVals[i]));
         int[] subColors = {0xFFFFFF, 0xFACC15, 0x38BDF8, 0x4ADE80};
         String[] subColorNames = {"White", "Yellow", "Cyan", "Green"};
@@ -208,7 +208,7 @@ public class SettingsActivity extends AppCompatActivity {
 
         addH("Controls & Gestures");
         String uiScalePct = Math.round(prefs.getPlayerUiScale() * 100f) + "%";
-        addA(R.drawable.ic_customize, "Player UI scale", "Scale all HUD controls together (" + uiScalePct + ")", () -> PlayerDialogsHelper.showPlayerUiScaleSheet(this, prefs, this::buildRows));
+        addA(R.drawable.ic_customize, "Player UI scale", "Scale all HUD controls together (" + uiScalePct + ")", () -> PlayerDialogsHelper.showPlayerUiScaleSheet(this, prefs, null, this::buildRows));
         addC(R.drawable.ic_rotate, "Default orientation", new String[]{"Auto (Match Video)", "Landscape", "Portrait", "System Sensor"}, prefs.getOrientationMode(), i -> prefs.raw().edit().putInt("orient_mode", i).apply());
         addC(R.drawable.ic_touch_outline, "Double-tap seek interval", new String[]{"5s", "10s", "15s", "20s", "30s", "60s"}, idx(new int[]{5,10,15,20,30,60}, prefs.getSeekSec()), i -> prefs.raw().edit().putInt("seek_sec", new int[]{5,10,15,20,30,60}[i]).apply());
         addC(R.drawable.ic_touch_outline, "Swipe seek span", new String[]{"60s", "120s", "180s", "300s", "600s"}, idx(new int[]{60,120,180,300,600}, prefs.getSwipeSeekSpanSec()), i -> prefs.raw().edit().putInt("swipe_span_sec", new int[]{60,120,180,300,600}[i]).apply());

@@ -32,6 +32,9 @@ public class SubtitleOverlayView extends AppCompatTextView {
     private String currentRawText = "";
     private boolean hudVisible = false;
     private int hudSeekBarTopPx = -1;
+    private boolean inPipMode = false;
+    private int stageWidthPx = 0;
+    private int stageHeightPx = 0;
 
     private final Handler touchHandler = new Handler(Looper.getMainLooper());
     private ScaleGestureDetector scaleDetector;
@@ -39,7 +42,7 @@ public class SubtitleOverlayView extends AppCompatTextView {
     private boolean isPinching = false;
     private float downRawX = 0f, downRawY = 0f;
     private float startTransX = 0f, startTransY = 0f;
-    private float lastScaledSizeSp = 26f;
+    private float lastScaledSizeSp = 20f;
     private final int touchSlop;
 
     private final Runnable longPressRun = () -> {
@@ -89,13 +92,14 @@ public class SubtitleOverlayView extends AppCompatTextView {
 
         scaleDetector = new ScaleGestureDetector(ctx, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
             @Override public boolean onScaleBegin(ScaleGestureDetector detector) {
+                if (inPipMode) return false;
                 touchHandler.removeCallbacks(longPressRun);
                 isPinching = true;
                 isDragging = false;
                 if (getParent() != null) {
                     getParent().requestDisallowInterceptTouchEvent(true);
                 }
-                lastScaledSizeSp = prefs != null ? prefs.getSubSize() : 26f;
+                lastScaledSizeSp = prefs != null ? prefs.getSubSize() : 20f;
                 return true;
             }
 
@@ -127,6 +131,18 @@ public class SubtitleOverlayView extends AppCompatTextView {
         applyAppearance();
     }
 
+    public void setDisplayScaleContext(boolean pipMode, int stageW, int stageH) {
+        boolean changed = (this.inPipMode != pipMode)
+                || (stageW > 0 && Math.abs(this.stageWidthPx - stageW) > 4)
+                || (stageH > 0 && Math.abs(this.stageHeightPx - stageH) > 4);
+        this.inPipMode = pipMode;
+        if (stageW > 0) this.stageWidthPx = stageW;
+        if (stageH > 0) this.stageHeightPx = stageH;
+        if (changed) {
+            applyAppearance();
+        }
+    }
+
     private Typeface resolveSubTypeface(int fontIdx) {
         try {
             switch (fontIdx) {
@@ -153,9 +169,29 @@ public class SubtitleOverlayView extends AppCompatTextView {
 
     public void applyAppearance() {
         if (prefs == null) return;
-        int sp = prefs.getSubSize();
-        lastScaledSizeSp = sp;
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+        int baseSp = prefs.getSubSize();
+        lastScaledSizeSp = baseSp;
+        float effectiveSp;
+        if (inPipMode) {
+            effectiveSp = Math.max(8f, Math.min(11f, baseSp * 0.45f));
+            setPadding(dp(5f), dp(2f), dp(5f), dp(2f));
+            setLineSpacing(dp(1f), 1.02f);
+        } else {
+            setPadding(dp(12f), dp(5f), dp(12f), dp(5f));
+            setLineSpacing(dp(2f), 1.08f);
+            float scale = 1.0f;
+            if (stageWidthPx > 0 && stageHeightPx > 0) {
+                float density = Math.max(1f, getResources().getDisplayMetrics().density);
+                float shortDp = Math.min(stageWidthPx, stageHeightPx) / density;
+                if (shortDp < 330f) {
+                    scale = Math.max(0.76f, shortDp / 360f);
+                } else if (shortDp > 520f) {
+                    scale = Math.min(1.22f, 1.0f + ((shortDp - 520f) / 1400f));
+                }
+            }
+            effectiveSp = Math.max(10f, Math.min(58f, baseSp * scale));
+        }
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, effectiveSp);
 
         int rgb = prefs.getSubColor() & 0x00FFFFFF;
         setTextColor(0xFF000000 | rgb);
@@ -235,30 +271,30 @@ public class SubtitleOverlayView extends AppCompatTextView {
         int h = getHeight();
         if (pw <= 0 || ph <= 0 || w <= 0 || h <= 0) return;
 
-        float xNorm = prefs != null ? prefs.getSubPosXNorm() : 0.5f;
-        float yNorm = prefs != null ? prefs.getSubPosYNorm() : -1f;
+        float xNorm = (inPipMode || prefs == null) ? 0.5f : prefs.getSubPosXNorm();
+        float yNorm = (inPipMode || prefs == null) ? -1f : prefs.getSubPosYNorm();
 
         float targetCenterX = pw * Math.max(0.08f, Math.min(0.92f, xNorm));
-        float minX = dp(12f);
-        float maxX = Math.max(minX, pw - w - dp(12f));
+        float minX = dp(inPipMode ? 4f : 12f);
+        float maxX = Math.max(minX, pw - w - dp(inPipMode ? 4f : 12f));
         float targetX = Math.max(minX, Math.min(maxX, targetCenterX - (w / 2f)));
 
-        float baseBottomMargin = dp(prefs != null ? Math.max(20, prefs.getSubBottomMargin()) : 36);
+        float baseBottomMargin = dp(inPipMode ? 6 : (prefs != null ? Math.max(20, prefs.getSubBottomMargin()) : 36));
         float defaultBottomY = ph - baseBottomMargin - h;
         float targetY = yNorm >= 0f
                 ? (yNorm * ph) - (h / 2f)
                 : defaultBottomY;
 
-        if (hudVisible && hudSeekBarTopPx > 0) {
-            // Auto-lift exact 80 pixels above progress bar top
+        if (!inPipMode && hudVisible && hudSeekBarTopPx > 0) {
+            // Auto-lift 80 pixels above progress bar / floating action bar top
             float clearedBottomY = hudSeekBarTopPx - 80f - h;
             if (targetY > clearedBottomY) {
                 targetY = clearedBottomY;
             }
         }
 
-        float minY = dp(18f);
-        float maxY = Math.max(minY, ph - h - dp(16f));
+        float minY = dp(inPipMode ? 4f : 18f);
+        float maxY = Math.max(minY, ph - h - dp(inPipMode ? 4f : 16f));
         targetY = Math.max(minY, Math.min(maxY, targetY));
 
         float transX = targetX - getLeft();
@@ -282,7 +318,7 @@ public class SubtitleOverlayView extends AppCompatTextView {
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
-        if (getVisibility() != VISIBLE) return false;
+        if (getVisibility() != VISIBLE || inPipMode) return false;
         scaleDetector.onTouchEvent(event);
         if (isPinching || event.getPointerCount() >= 2) {
             touchHandler.removeCallbacks(longPressRun);

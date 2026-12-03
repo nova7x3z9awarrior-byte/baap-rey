@@ -101,6 +101,32 @@ final class UiHelper {
         configureSheet(bs, true);
     }
 
+    static void setupNonDraggableSheet(BottomSheetDialog bs, boolean compactPlayer, boolean cancelOnOutsideTouch) {
+        configureSheet(bs, compactPlayer);
+        bs.setCancelable(cancelOnOutsideTouch);
+        bs.setCanceledOnTouchOutside(cancelOnOutsideTouch);
+        bs.setOnShowListener(dialog -> {
+            Window w = bs.getWindow();
+            if (w != null && compactPlayer) {
+                w.setDimAmount(0.42f);
+            }
+            View sheet = bs.findViewById(com.google.android.material.R.id.design_bottom_sheet);
+            if (sheet != null) {
+                applySheetPresentation(sheet, compactPlayer);
+                try {
+                    BottomSheetBehavior<View> behavior = BottomSheetBehavior.from(sheet);
+                    behavior.setDraggable(false);
+                    behavior.setHideable(false);
+                } catch (Exception ignored) {}
+            }
+        });
+        try {
+            BottomSheetBehavior<?> behavior = bs.getBehavior();
+            behavior.setDraggable(false);
+            behavior.setHideable(false);
+        } catch (Exception ignored) {}
+    }
+
     private static void configureSheet(BottomSheetDialog bs, boolean compactPlayer) {
         bs.setCancelable(true);
         bs.setCanceledOnTouchOutside(true);

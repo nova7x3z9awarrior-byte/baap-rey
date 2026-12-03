@@ -6,6 +6,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
+import android.database.ContentObserver;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
@@ -87,7 +88,13 @@ public class MainActivity extends AppCompatActivity {
     private Typeface brandTypeface, regularTitleTypeface;
     private final ExecutorService scanExec = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private volatile boolean scanRunning = false;
+    private volatile boolean scanRunning = false, rescanQueued = false;
+    private long lastLibrarySignature = 0L;
+    private ContentObserver mediaObserver;
+    private final Runnable debouncedMediaRefresh = () -> {
+        if (isFinishing() || isDestroyed() || !hasPerm()) return;
+        loadVideos(true);
+    };
     private boolean searchHasText = false, sortAsc = true;
     private boolean pullingDown = false, pullTriggered = false;
     private float pullStartX = 0f, pullStartY = 0f;
@@ -395,11 +402,27 @@ public class MainActivity extends AppCompatActivity {
         }
         if (libraryLoaded) {
             synchronized (cachedFolders) { allFolders.addAll(cachedFolders); allVideos.addAll(cachedVideos); }
+            lastLibrarySignature = computeLibrarySignature(allVideos);
             restorePendingFolderIfReady();
             if (navMode == 1) showSettingsTab();
             else renderLocal();
             if (hasPerm()) loadVideos(true);
         } else checkPerms();
+
+        mediaObserver = new ContentObserver(mainHandler) {
+            @Override public void onChange(boolean selfChange) { scheduleMediaObserverRefresh(); }
+            @Override public void onChange(boolean selfChange, Uri uri) { scheduleMediaObserverRefresh(); }
+        };
+        try {
+            getContentResolver().registerContentObserver(
+                    MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true, mediaObserver);
+        } catch (Exception ignored) {}
+    }
+
+    private void scheduleMediaObserverRefresh() {
+        if (isFinishing() || isDestroyed() || !hasPerm()) return;
+        mainHandler.removeCallbacks(debouncedMediaRefresh);
+        mainHandler.postDelayed(debouncedMediaRefresh, 450L);
     }
 
     private void toggleChipCategory(int targetCat) {
@@ -912,8 +935,14 @@ public class MainActivity extends AppCompatActivity {
         }
         if (hasPerm() && !libraryLoaded) {
             if (navMode == 0) updateLayoutManager();
-            loadVideos(false);
-        } else if (navMode == 0) {
+            loadVideos(prefs.isInitialScanDone());
+        } else {
+            if (hasPerm()) {
+                mainHandler.post(() -> {
+                    if (!isFinishing() && !isDestroyed() && hasPerm()) loadVideos(true);
+                });
+            }
+            if (navMode == 0) {
             String destKey = currentDestKey();
             boolean layoutChanged = updateLayoutManager();
             RecyclerView.Adapter<?> curAdapter = recyclerView.getAdapter();
@@ -943,6 +972,7 @@ public class MainActivity extends AppCompatActivity {
                 if (!wantFolders) ensureLastPlayedVisible();
             }
         }
+        }
     }
 
     private void ensureLastPlayedVisible() {
@@ -969,7 +999,15 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
-    @Override protected void onDestroy() { super.onDestroy(); scanExec.shutdownNow(); }
+    @Override protected void onDestroy() {
+        super.onDestroy();
+        mainHandler.removeCallbacks(debouncedMediaRefresh);
+        if (mediaObserver != null) {
+            try { getContentResolver().unregisterContentObserver(mediaObserver); } catch (Exception ignored) {}
+            mediaObserver = null;
+        }
+        scanExec.shutdownNow();
+    }
 
     private boolean updateLayoutManager() {
         boolean g = prefs.isGridView();
@@ -1013,19 +1051,71 @@ public class MainActivity extends AppCompatActivity {
                     : new String[]{Manifest.permission.READ_EXTERNAL_STORAGE};
             ActivityCompat.requestPermissions(this, perms, 101);
         } else {
-            loadVideos(false);
+            loadVideos(prefs.isInitialScanDone());
         }
     }
 
     @Override public void onRequestPermissionsResult(int rc, @NonNull String[] p, @NonNull int[] r) {
         super.onRequestPermissionsResult(rc, p, r);
-        if (hasPerm()) loadVideos(false);
+        if (hasPerm()) loadVideos(prefs.isInitialScanDone());
+    }
+
+    private static long computeLibrarySignature(ArrayList<VideoItem> list) {
+        if (list == null) return 0L;
+        long h = 1125899906842597L;
+        h = h * 31L + list.size();
+        for (VideoItem v : list) {
+            h = h * 31L + (v.path != null ? v.path.hashCode() : 0);
+            h = h * 31L + v.size;
+            h = h * 31L + v.dateModified;
+            h = h * 31L + (v.hasSrt ? 1L : 0L);
+        }
+        return h;
+    }
+
+    private void syncOpenFolderAndPlaylistAfterScan() {
+        if (openFolder != null && openFolder.name != null) {
+            FolderItem updated = null;
+            for (FolderItem f : allFolders) {
+                if (openFolder.name.equals(f.name)) {
+                    updated = f;
+                    break;
+                }
+            }
+            if (updated != null) {
+                openFolder = updated;
+                if (PlaylistHolder.currentList != null && !PlaylistHolder.currentList.isEmpty()) {
+                    int curIdx = PlaylistHolder.currentIndex;
+                    String curPath = (curIdx >= 0 && curIdx < PlaylistHolder.currentList.size())
+                            ? PlaylistHolder.currentList.get(curIdx).path : null;
+                    String curFolder = (curIdx >= 0 && curIdx < PlaylistHolder.currentList.size())
+                            ? PlaylistHolder.currentList.get(curIdx).folderName : null;
+                    if (openFolder.name.equals(curFolder)) {
+                        ArrayList<VideoItem> sorted = new ArrayList<>(openFolder.videos);
+                        String folderKey = PrefsManager.sortScopeKey(openFolder, 0);
+                        MediaLibraryScanner.sortVideos(sorted, prefs.getSortMode(folderKey), prefs.isSortAsc(folderKey), prefs);
+                        PlaylistHolder.currentList = sorted;
+                        if (curPath != null) {
+                            int newIdx = findVideoIndexByPath(sorted, curPath);
+                            if (newIdx >= 0) PlaylistHolder.currentIndex = newIdx;
+                        }
+                    }
+                }
+            } else {
+                openFolder = null;
+            }
+        }
     }
 
     private void loadVideos(boolean silent) {
-        if (scanRunning || isFinishing()) return;
+        if (isFinishing()) return;
+        if (scanRunning) {
+            rescanQueued = true;
+            return;
+        }
         scanRunning = true;
-        if (!silent) {
+        boolean showFirstScanBar = !silent && !prefs.isInitialScanDone();
+        if (showFirstScanBar) {
             scanProgressBar.setVisibility(View.VISIBLE);
             if (allFolders.isEmpty() && allVideos.isEmpty()) {
                 tvEmpty.setText("Scanning offline videos...");
@@ -1033,13 +1123,21 @@ public class MainActivity extends AppCompatActivity {
             } else {
                 emptyContainer.setVisibility(View.GONE);
             }
+        } else {
+            scanProgressBar.setVisibility(View.GONE);
         }
         scanExec.execute(() -> {
             MediaLibraryScanner.ScanResult res = MediaLibraryScanner.scanDevice(this, prefs);
-            boolean changed = res.allMedia.size() != allVideos.size() || res.folders.size() != allFolders.size();
+            long newSig = computeLibrarySignature(res.allMedia);
+            boolean changed = (newSig != lastLibrarySignature)
+                    || res.allMedia.size() != allVideos.size()
+                    || res.folders.size() != allFolders.size();
             mainHandler.post(() -> {
                 scanRunning = false;
+                boolean runQueued = rescanQueued;
+                rescanQueued = false;
                 if (isFinishing() || isDestroyed()) return;
+                prefs.setInitialScanDone(true);
                 scanProgressBar.setVisibility(View.GONE);
                 resetPullRefreshVisuals();
                 if (!silent || changed || !libraryLoaded) {
@@ -1049,11 +1147,16 @@ public class MainActivity extends AppCompatActivity {
                         cachedVideos.clear(); cachedVideos.addAll(res.allMedia);
                         cachedFolders.clear(); cachedFolders.addAll(res.folders);
                     }
+                    lastLibrarySignature = newSig;
                     libraryLoaded = true;
                     restorePendingFolderIfReady();
+                    syncOpenFolderAndPlaylistAfterScan();
                     if (navMode == 0) renderLocal();
                 } else if (navMode == 0) {
                     emptyContainer.setVisibility(View.GONE);
+                }
+                if (runQueued && hasPerm()) {
+                    mainHandler.post(() -> loadVideos(true));
                 }
             });
         });

@@ -772,7 +772,7 @@ final class PlayerDialogsHelper {
         LinearLayout quickSizeRow = new LinearLayout(act);
         quickSizeRow.setOrientation(LinearLayout.HORIZONTAL);
         quickSizeRow.setPadding(UiHelper.dp(act, 4), 0, UiHelper.dp(act, 4), UiHelper.dp(act, 4));
-        int[] quickSp = {18, 26, 34, 42};
+        int[] quickSp = {16, 20, 26, 34};
         TextView[] quickChips = new TextView[quickSp.length];
         Runnable syncSizeChips = () -> {
             int curSp = prefs.getSubSize();
@@ -899,7 +899,7 @@ final class PlayerDialogsHelper {
         scroll.addView(body);
         root.addView(scroll);
         bs.setContentView(root);
-        UiHelper.setupCompactPlayerSheet(bs);
+        UiHelper.setupNonDraggableSheet(bs, true, true);
         bs.setOnDismissListener(d -> {
             if (dirty[0]) host.onSubtitleStyleChanged();
             host.endModal(token);
@@ -1068,7 +1068,7 @@ final class PlayerDialogsHelper {
 
         root.addView(btnRow);
         bs.setContentView(root);
-        UiHelper.setupCompactPlayerSheet(bs);
+        UiHelper.setupNonDraggableSheet(bs, true, false);
         bs.setOnDismissListener(d -> {
             if (onDismiss != null) onDismiss.run();
         });

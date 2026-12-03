@@ -82,6 +82,7 @@ public final class MediaLibraryScanner {
         LinkedHashMap<String, FolderItem> folderMap = new LinkedHashMap<>();
         HashSet<String> seenKeys = new HashSet<>();
         HashMap<String, Boolean> nomediaCache = new HashMap<>();
+        HashMap<String, HashSet<String>> dirFilesCache = new HashMap<>();
 
         Set<String> excluded = prefs.getExcludedFolders();
         boolean showHidden = prefs.isShowHidden();
@@ -113,7 +114,7 @@ public final class MediaLibraryScanner {
                     if (path == null || path.isEmpty()) continue;
                     File f = new File(path);
                     String folderName = c.getString(7) != null ? c.getString(7) : "Storage";
-                    if (shouldSkipFile(f, folderName, excluded, showHidden, nomediaCache)) continue;
+                    if (shouldSkipFile(f, folderName, excluded, showHidden, nomediaCache, dirFilesCache)) continue;
                     if (!seenKeys.add(dedupKey(path, f.getName(), c.getLong(4)))) continue;
 
                     VideoItem v = new VideoItem();
@@ -137,7 +138,7 @@ public final class MediaLibraryScanner {
                     v.width = vw;
                     v.height = vh;
                     v.isAudioOnly = false;
-                    v.hasSrt = hasLocalSubtitle(path);
+                    v.hasSrt = hasLocalSubtitle(path, dirFilesCache);
 
                     addToFolderMap(scanned, folderMap, v, null, false);
                 }
@@ -239,7 +240,14 @@ public final class MediaLibraryScanner {
         fi.videos.add(item);
     }
 
+    private static final HashSet<String> DIR_UNLISTABLE = new HashSet<>();
+
     static boolean shouldSkipFile(File f, String folderName, Set<String> excluded, boolean showHidden, HashMap<String, Boolean> nomediaCache) {
+        return shouldSkipFile(f, folderName, excluded, showHidden, nomediaCache, null);
+    }
+
+    static boolean shouldSkipFile(File f, String folderName, Set<String> excluded, boolean showHidden,
+                                  HashMap<String, Boolean> nomediaCache, HashMap<String, HashSet<String>> dirFilesCache) {
         if (excluded != null && excluded.contains(folderName)) return true;
         if (!showHidden) {
             if (folderName != null && folderName.startsWith(".")) return true;
@@ -249,13 +257,37 @@ public final class MediaLibraryScanner {
                 String pKey = parent.getAbsolutePath();
                 Boolean hasNoMedia = nomediaCache.get(pKey);
                 if (hasNoMedia == null) {
-                    hasNoMedia = new File(parent, ".nomedia").exists();
+                    if (dirFilesCache != null) {
+                        HashSet<String> files = getDirFilesLower(parent, dirFilesCache);
+                        hasNoMedia = files != DIR_UNLISTABLE
+                                ? files.contains(".nomedia")
+                                : new File(parent, ".nomedia").exists();
+                    } else {
+                        hasNoMedia = new File(parent, ".nomedia").exists();
+                    }
                     nomediaCache.put(pKey, hasNoMedia);
                 }
                 if (hasNoMedia) return true;
             }
         }
         return false;
+    }
+
+    private static HashSet<String> getDirFilesLower(File parent, HashMap<String, HashSet<String>> dirFilesCache) {
+        String key = parent.getAbsolutePath();
+        HashSet<String> cached = dirFilesCache.get(key);
+        if (cached != null) return cached;
+        String[] names = parent.list();
+        if (names == null) {
+            dirFilesCache.put(key, DIR_UNLISTABLE);
+            return DIR_UNLISTABLE;
+        }
+        HashSet<String> set = new HashSet<>(Math.max(16, names.length * 2));
+        for (String n : names) {
+            if (n != null) set.add(n.toLowerCase(Locale.US));
+        }
+        dirFilesCache.put(key, set);
+        return set;
     }
 
     static String dedupKey(String pathOrUri, String fileName, long sizeBytes) {
@@ -278,7 +310,27 @@ public final class MediaLibraryScanner {
     }
 
     static boolean hasLocalSubtitle(String path) {
+        return hasLocalSubtitle(path, null);
+    }
+
+    static boolean hasLocalSubtitle(String path, HashMap<String, HashSet<String>> dirFilesCache) {
         if (path == null || path.startsWith("content://")) return false;
+        File f = new File(path);
+        if (dirFilesCache != null) {
+            File parent = f.getParentFile();
+            if (parent != null) {
+                HashSet<String> files = getDirFilesLower(parent, dirFilesCache);
+                if (files != DIR_UNLISTABLE) {
+                    String name = f.getName();
+                    int nameDot = name.lastIndexOf('.');
+                    String baseLower = (nameDot > 0 ? name.substring(0, nameDot) : name).toLowerCase(Locale.US);
+                    for (String ext : new String[]{".srt", ".ass", ".ssa", ".vtt", ".sub"}) {
+                        if (files.contains(baseLower + ext)) return true;
+                    }
+                    return false;
+                }
+            }
+        }
         int dot = path.lastIndexOf('.');
         String base = dot > 0 ? path.substring(0, dot) : path;
         for (String ext : new String[]{".srt", ".ass", ".ssa", ".vtt", ".sub"}) {

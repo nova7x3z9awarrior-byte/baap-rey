@@ -339,4 +339,64 @@ class PlaybackLogicUnitTest {
         assertTrue(manifestXml.contains("mediaPlayback"))
         assertTrue(manifestXml.contains("FOREGROUND_SERVICE_MEDIA_PLAYBACK"))
     }
+
+    @Test
+    fun libraryScanner_hasLocalSubtitleUsesDirectoryCacheAccurately() {
+        val tempDir = kotlin.io.path.createTempDirectory("nexa_scan_test").toFile()
+        try {
+            val movie = File(tempDir, "Sample_Movie.mkv").apply { writeText("") }
+            val other = File(tempDir, "Other_Clip.mp4").apply { writeText("") }
+            File(tempDir, "sample_movie.SRT").writeText("")
+
+            val dirCache = HashMap<String, HashSet<String>>()
+            assertTrue(MediaLibraryScanner.hasLocalSubtitle(movie.absolutePath, dirCache))
+            assertFalse(MediaLibraryScanner.hasLocalSubtitle(other.absolutePath, dirCache))
+            assertTrue(dirCache.containsKey(tempDir.absolutePath))
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun playerLayout_placesStartOverAboveControlsAndAppliesHudOffsets() {
+        val playerXml = listOf(
+            File("src/main/res/layout/activity_player.xml"),
+            File("app/src/main/res/layout/activity_player.xml")
+        ).first { it.exists() }.readText()
+
+        val controlsIdx = playerXml.indexOf("android:id=\"@+id/controlsOverlay\"")
+        val startOverIdx = playerXml.indexOf("android:id=\"@+id/btnStartOver\"")
+        assertTrue(controlsIdx >= 0)
+        assertTrue(startOverIdx > controlsIdx)
+        assertTrue(playerXml.contains("android:translationY=\"-2dp\""))
+        assertTrue(playerXml.contains("android:translationY=\"2dp\""))
+        assertTrue(playerXml.contains("android:layout_marginBottom=\"13dp\""))
+    }
+
+    @Test
+    fun prefsAndDialogs_verifyUpdatedDefaultsAndPerVideoTrackMemory() {
+        val prefsJava = listOf(
+            File("src/main/java/com/nexaplay/video/PrefsManager.java"),
+            File("app/src/main/java/com/nexaplay/video/PrefsManager.java")
+        ).first { it.exists() }.readText()
+
+        assertTrue(prefsJava.contains("p.getInt(\"sub_size\", 20)"))
+        assertTrue(prefsJava.contains("p.getInt(\"sub_bg_opacity\", 0)"))
+        assertTrue(prefsJava.contains("p.getInt(\"sub_outline\", 2)"))
+        assertTrue(prefsJava.contains("p.getString(\"pref_audio_lang\", \"en\")"))
+        assertTrue(prefsJava.contains("p.getString(\"pref_sub_lang\", \"en\")"))
+        assertTrue(prefsJava.contains("getSavedAudioTrackSpec(String path)"))
+        assertTrue(prefsJava.contains("saveAudioTrackSpec(String path, String spec)"))
+        assertTrue(prefsJava.contains("getSavedSubTrackSpec(String path)"))
+        assertTrue(prefsJava.contains("saveSubTrackSpec(String path, String spec)"))
+        assertTrue(prefsJava.contains("isInitialScanDone()"))
+        assertTrue(prefsJava.contains("setInitialScanDone(boolean done)"))
+
+        val settingsJava = listOf(
+            File("src/main/java/com/nexaplay/video/SettingsActivity.java"),
+            File("app/src/main/java/com/nexaplay/video/SettingsActivity.java")
+        ).first { it.exists() }.readText()
+        assertTrue(settingsJava.contains("20sp (Default)"))
+        assertTrue(settingsJava.contains("PlayerDialogsHelper.showPlayerUiScaleSheet(this, prefs, null, this::buildRows)"))
+    }
 }

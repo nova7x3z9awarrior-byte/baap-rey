@@ -220,97 +220,6 @@
             android:visibility="gone" />
     </RelativeLayout>
 
-    <!-- 3-Part Interactive Start Over Pill -->
-    <LinearLayout
-        android:id="@+id/btnStartOver"
-        android:layout_width="wrap_content"
-        android:layout_height="36dp"
-        android:layout_alignParentStart="true"
-        android:layout_alignParentBottom="true"
-        android:layout_marginStart="16dp"
-        android:layout_marginBottom="24dp"
-        android:background="@drawable/bg_start_over_pill"
-        android:elevation="7dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:visibility="gone">
-
-        <LinearLayout
-            android:id="@+id/btnStartOverMain"
-            android:layout_width="wrap_content"
-            android:layout_height="match_parent"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingStart="12dp"
-            android:paddingEnd="10dp">
-
-            <ImageView
-                android:layout_width="14dp"
-                android:layout_height="14dp"
-                android:contentDescription="@null"
-                android:src="@drawable/ic_refresh"
-                android:tint="#4A89F3" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="6dp"
-                android:fontFamily="@font/roboto"
-                android:text="Start over"
-                android:textColor="#FFFFFF"
-                android:textSize="12.5sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/tvResumeFromTime"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="6dp"
-                android:fontFamily="@font/roboto"
-                android:fontFeatureSettings="tnum"
-                android:textColor="#8CFFFFFF"
-                android:textSize="11sp" />
-        </LinearLayout>
-
-        <View
-            android:layout_width="1dp"
-            android:layout_height="match_parent"
-            android:background="#1AFFFFFF" />
-
-        <ImageView
-            android:id="@+id/btnResumeSettings"
-            android:layout_width="34dp"
-            android:layout_height="match_parent"
-            android:background="@drawable/bg_player_btn_press"
-            android:clickable="true"
-            android:contentDescription="Resume settings"
-            android:focusable="true"
-            android:paddingHorizontal="9dp"
-            android:paddingVertical="10dp"
-            android:src="@drawable/ic_sliders"
-            android:tint="#FFFFFF" />
-
-        <View
-            android:layout_width="1dp"
-            android:layout_height="match_parent"
-            android:background="#1AFFFFFF" />
-
-        <ImageView
-            android:id="@+id/btnDismissStartOver"
-            android:layout_width="34dp"
-            android:layout_height="match_parent"
-            android:background="@drawable/bg_player_btn_press"
-            android:clickable="true"
-            android:contentDescription="Dismiss Start over"
-            android:focusable="true"
-            android:paddingHorizontal="10dp"
-            android:paddingVertical="11dp"
-            android:src="@drawable/ic_close_x"
-            android:tint="#8CFFFFFF" />
-    </LinearLayout>
-
     <!-- Main Player Controls HUD -->
     <RelativeLayout
         android:id="@+id/controlsOverlay"
@@ -338,6 +247,8 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_alignParentTop="true"
+            android:clipChildren="false"
+            android:clipToPadding="false"
             android:orientation="vertical"
             android:paddingTop="8dp">
 
@@ -346,6 +257,8 @@
                 android:id="@+id/topHeaderLandscape"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:clipChildren="false"
+                android:clipToPadding="false"
                 android:orientation="vertical"
                 android:paddingHorizontal="20dp"
                 android:visibility="gone">
@@ -370,7 +283,10 @@
                 <RelativeLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:minHeight="42dp">
+                    android:clipChildren="false"
+                    android:clipToPadding="false"
+                    android:minHeight="42dp"
+                    android:translationY="-2dp">
 
                     <LinearLayout
                         android:layout_width="wrap_content"
@@ -460,6 +376,8 @@
                 android:id="@+id/topHeaderPortrait"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:clipChildren="false"
+                android:clipToPadding="false"
                 android:gravity="top"
                 android:orientation="horizontal"
                 android:paddingHorizontal="12dp">
@@ -469,7 +387,8 @@
                     android:layout_height="wrap_content"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
-                    android:paddingTop="4dp">
+                    android:paddingTop="4dp"
+                    android:translationY="-2dp">
 
                     <ImageView
                         android:id="@+id/btnPlayerBackPort"
@@ -521,7 +440,8 @@
                     android:layout_height="wrap_content"
                     android:gravity="center_horizontal"
                     android:orientation="vertical"
-                    android:paddingTop="4dp">
+                    android:paddingTop="4dp"
+                    android:translationY="-2dp">
 
                     <ImageView
                         android:id="@+id/btnRotatePort"
@@ -583,7 +503,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_gravity="end"
-                android:layout_marginBottom="16dp"
+                android:layout_marginBottom="13dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
@@ -669,7 +589,8 @@
             <FrameLayout
                 android:id="@+id/seekBarRow"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content">
+                android:layout_height="wrap_content"
+                android:translationY="2dp">
 
                 <SeekBar
                     android:id="@+id/seekBar"
@@ -694,7 +615,8 @@
                 android:layout_marginBottom="4dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingHorizontal="2dp">
+                android:paddingHorizontal="2dp"
+                android:translationY="2dp">
 
                 <TextView
                     android:id="@+id/tvCurrentTime"
@@ -863,4 +785,95 @@
             </FrameLayout>
         </LinearLayout>
     </RelativeLayout>
+
+    <!-- 3-Part Interactive Start Over Pill (rendered above controlsOverlay) -->
+    <LinearLayout
+        android:id="@+id/btnStartOver"
+        android:layout_width="wrap_content"
+        android:layout_height="36dp"
+        android:layout_alignParentStart="true"
+        android:layout_alignParentBottom="true"
+        android:layout_marginStart="16dp"
+        android:layout_marginBottom="24dp"
+        android:background="@drawable/bg_start_over_pill"
+        android:elevation="9dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:id="@+id/btnStartOverMain"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="12dp"
+            android:paddingEnd="10dp">
+
+            <ImageView
+                android:layout_width="14dp"
+                android:layout_height="14dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_refresh"
+                android:tint="#4A89F3" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:fontFamily="@font/roboto"
+                android:text="Start over"
+                android:textColor="#FFFFFF"
+                android:textSize="12.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvResumeFromTime"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:fontFamily="@font/roboto"
+                android:fontFeatureSettings="tnum"
+                android:textColor="#8CFFFFFF"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <View
+            android:layout_width="1dp"
+            android:layout_height="match_parent"
+            android:background="#1AFFFFFF" />
+
+        <ImageView
+            android:id="@+id/btnResumeSettings"
+            android:layout_width="34dp"
+            android:layout_height="match_parent"
+            android:background="@drawable/bg_player_btn_press"
+            android:clickable="true"
+            android:contentDescription="Resume settings"
+            android:focusable="true"
+            android:paddingHorizontal="9dp"
+            android:paddingVertical="10dp"
+            android:src="@drawable/ic_sliders"
+            android:tint="#FFFFFF" />
+
+        <View
+            android:layout_width="1dp"
+            android:layout_height="match_parent"
+            android:background="#1AFFFFFF" />
+
+        <ImageView
+            android:id="@+id/btnDismissStartOver"
+            android:layout_width="34dp"
+            android:layout_height="match_parent"
+            android:background="@drawable/bg_player_btn_press"
+            android:clickable="true"
+            android:contentDescription="Dismiss Start over"
+            android:focusable="true"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="11dp"
+            android:src="@drawable/ic_close_x"
+            android:tint="#8CFFFFFF" />
+    </LinearLayout>
 </RelativeLayout>

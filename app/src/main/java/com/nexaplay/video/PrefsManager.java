@@ -78,7 +78,7 @@ public class PrefsManager {
     public boolean isAudioFocus() { return p.getBoolean("audio_focus", true); }
     public boolean isStereoMono() { return p.getBoolean("mono_audio", false); }
     public boolean isSubAutoLoad() { return p.getBoolean("sub_auto", true); }
-    public int getSubSize() { return p.getInt("sub_size", 26); }
+    public int getSubSize() { return p.getInt("sub_size", 20); }
     public String getSubEncoding() { return p.getString("sub_enc", "UTF-8"); }
     public int getSubFont() { return p.getInt("sub_font", 0); } // 0=Roboto, 1=Outfit, 2=Plus Jakarta, 3=Sans
     public void setSubFont(int fontIdx) { p.edit().putInt("sub_font", Math.max(0, Math.min(3, fontIdx))).apply(); }
@@ -117,9 +117,9 @@ public class PrefsManager {
     public float getLongPressSpeed() { return p.getFloat("long_press_speed", 2.0f); }
     public boolean isIncludeAudioFiles() { return false; }
     public boolean isAutoHwToSwFallback() { return p.getBoolean("auto_hw_sw_fallback", true); }
-    public String getPreferredAudioLang() { return p.getString("pref_audio_lang", ""); }
+    public String getPreferredAudioLang() { return p.getString("pref_audio_lang", "en"); }
     public void setPreferredAudioLang(String l) { p.edit().putString("pref_audio_lang", l == null ? "" : l).apply(); }
-    public String getPreferredSubLang() { return p.getString("pref_sub_lang", ""); }
+    public String getPreferredSubLang() { return p.getString("pref_sub_lang", "en"); }
     public void setPreferredSubLang(String l) { p.edit().putString("pref_sub_lang", l == null ? "" : l).apply(); }
     public int getMaxVolumeLimit() { return Math.max(100, Math.min(200, p.getInt("max_vol_limit_v3", 100))); }
     public void setMaxVolumeLimit(int v) {
@@ -206,7 +206,7 @@ public class PrefsManager {
     // --- Subtitle Appearance ---
     public int getSubColor() { return p.getInt("sub_color", 0xFFFFFF); }
     public void setSubColor(int rgb) { p.edit().putInt("sub_color", rgb).apply(); }
-    public int getSubBgOpacity() { return p.getInt("sub_bg_opacity", 110); }
+    public int getSubBgOpacity() { return p.getInt("sub_bg_opacity", 0); }
     public void setSubBgOpacity(int op) { p.edit().putInt("sub_bg_opacity", Math.max(0, Math.min(255, op))).apply(); }
     public int getSubOutlineThickness() { return p.getInt("sub_outline", 2); }
     public void setSubOutlineThickness(int t) { p.edit().putInt("sub_outline", Math.max(0, Math.min(4, t))).apply(); }
@@ -302,6 +302,36 @@ public class PrefsManager {
     public long getPosition(String path) {
         if (path == null) return 0L;
         return p.getLong("pos_" + path.hashCode(), 0);
+    }
+
+    public String getSavedAudioTrackSpec(String path) {
+        if (path == null) return null;
+        return p.getString("aud_trk_" + path.hashCode(), null);
+    }
+
+    public void saveAudioTrackSpec(String path, String spec) {
+        if (path == null) return;
+        if (spec == null || spec.isEmpty()) p.edit().remove("aud_trk_" + path.hashCode()).apply();
+        else p.edit().putString("aud_trk_" + path.hashCode(), spec).apply();
+    }
+
+    public String getSavedSubTrackSpec(String path) {
+        if (path == null) return null;
+        return p.getString("sub_trk_" + path.hashCode(), null);
+    }
+
+    public void saveSubTrackSpec(String path, String spec) {
+        if (path == null) return;
+        if (spec == null || spec.isEmpty()) p.edit().remove("sub_trk_" + path.hashCode()).apply();
+        else p.edit().putString("sub_trk_" + path.hashCode(), spec).apply();
+    }
+
+    public boolean isInitialScanDone() {
+        return p.getBoolean("initial_scan_done", false);
+    }
+
+    public void setInitialScanDone(boolean done) {
+        p.edit().putBoolean("initial_scan_done", done).apply();
     }
 
     public void markWatched(String path) {
