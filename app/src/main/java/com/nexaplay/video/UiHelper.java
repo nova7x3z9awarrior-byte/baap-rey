@@ -138,8 +138,8 @@ final class UiHelper {
         int targetW;
         if (compactPlayer) {
             targetW = landscape
-                    ? Math.min(Math.round(screenW * 0.54f), dp(ctx, 420))
-                    : Math.min(Math.round(screenW * 0.88f), dp(ctx, 360));
+                    ? Math.min(Math.round(screenW * 0.85f), dp(ctx, 410))
+                    : ViewGroup.LayoutParams.MATCH_PARENT;
         } else {
             targetW = landscape
                     ? Math.min(Math.round(screenW * 0.72f), dp(ctx, 480))
@@ -252,5 +252,21 @@ final class UiHelper {
             action.run();
         });
         parent.addView(row);
+    }
+
+    static TextView makeSheetActionBtn(Context ctx, String label, boolean bold, int bgColor,
+                                       @Nullable View.OnClickListener listener) {
+        TextView btn = new TextView(ctx);
+        btn.setText(label);
+        btn.setTextColor(0xFFFFFFFF);
+        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        if (bold) btn.setTypeface(Typeface.DEFAULT_BOLD);
+        btn.setGravity(Gravity.CENTER);
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setColor(bgColor);
+        bg.setCornerRadius(dp(ctx, 12));
+        btn.setBackground(bg);
+        if (listener != null) btn.setOnClickListener(listener);
+        return btn;
     }
 }

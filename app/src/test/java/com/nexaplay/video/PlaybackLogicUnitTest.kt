@@ -303,4 +303,40 @@ class PlaybackLogicUnitTest {
         assertEquals("First\nSecond line", SubtitleCueParser.findActiveText(assCues, 3_500L))
         assertNull(SubtitleCueParser.findActiveText(assCues, 6_000L))
     }
+
+    @Test
+    fun playerRebuild_verifiesResumeConstantsLayoutIdsWhiteSeekbarAndBgService() {
+        assertEquals(0, PrefsManager.RESUME_ASK)
+        assertEquals(1, PrefsManager.RESUME_ALWAYS)
+        assertEquals(2, PrefsManager.RESUME_START_OVER)
+
+        val playerXml = listOf(
+            File("src/main/res/layout/activity_player.xml"),
+            File("app/src/main/res/layout/activity_player.xml")
+        ).first { it.exists() }.readText()
+        assertTrue(playerXml.contains("topHeaderPortrait"))
+        assertTrue(playerXml.contains("topHeaderLandscape"))
+        assertTrue(playerXml.contains("floatingActionsRow"))
+        assertTrue(playerXml.contains("bottomDockCard"))
+        assertTrue(playerXml.contains("btnRewind10"))
+        assertTrue(playerXml.contains("btnForward10"))
+        assertTrue(playerXml.contains("btnStartOver"))
+        assertTrue(playerXml.contains("btnResumeSettings"))
+        assertTrue(playerXml.contains("btnDismissStartOver"))
+
+        val seekXml = listOf(
+            File("src/main/res/drawable/seek_progress.xml"),
+            File("app/src/main/res/drawable/seek_progress.xml")
+        ).first { it.exists() }.readText()
+        assertTrue(seekXml.contains("#FFFFFFFF"))
+        assertFalse(seekXml.contains("#398BFF"))
+
+        val manifestXml = listOf(
+            File("src/main/AndroidManifest.xml"),
+            File("app/src/main/AndroidManifest.xml")
+        ).first { it.exists() }.readText()
+        assertTrue(manifestXml.contains("NexaPlaybackService"))
+        assertTrue(manifestXml.contains("mediaPlayback"))
+        assertTrue(manifestXml.contains("FOREGROUND_SERVICE_MEDIA_PLAYBACK"))
+    }
 }

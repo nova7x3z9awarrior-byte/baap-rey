@@ -107,6 +107,7 @@ public class MainActivity extends AppCompatActivity {
     private final HashSet<String> selectedPaths = new HashSet<>();
     private final HashSet<String> selectedFolderNames = new HashSet<>();
     private FolderItem openFolder = null;
+    private boolean resumeFabHiddenByScroll = false;
     private int category = 0, navMode = 0, sortMode = 0;
     private String activePlaylist = null;
 
@@ -216,6 +217,16 @@ public class MainActivity extends AppCompatActivity {
         recyclerView.setHasFixedSize(true);
         recyclerView.setItemViewCacheSize(24);
         recyclerView.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+        recyclerView.addOnScrollListener(new RecyclerView.OnScrollListener() {
+            @Override
+            public void onScrolled(@NonNull RecyclerView rv, int dx, int dy) {
+                if (!rv.canScrollVertically(-1) || dy < -6) {
+                    setResumeFabScrollHidden(false);
+                } else if (dy > 6) {
+                    setResumeFabScrollHidden(true);
+                }
+            }
+        });
         if (appBarLayout != null) {
             appBarLayout.addOnOffsetChangedListener((ab, offset) -> currentHeaderExpanded = (offset == 0));
         }
@@ -2117,10 +2128,34 @@ public class MainActivity extends AppCompatActivity {
         overridePendingTransition(R.anim.player_fade_in, 0);
     }
 
+    private void setResumeFabScrollHidden(boolean hide) {
+        if (fabResumePill == null || fabResumePill.getVisibility() != View.VISIBLE) return;
+        if (resumeFabHiddenByScroll == hide) return;
+        resumeFabHiddenByScroll = hide;
+        fabResumePill.animate().cancel();
+        if (hide) {
+            fabResumePill.setClickable(false);
+            fabResumePill.animate()
+                    .alpha(0f)
+                    .translationY(UiHelper.dp(this, 24))
+                    .setDuration(180L)
+                    .start();
+        } else {
+            fabResumePill.setClickable(true);
+            fabResumePill.animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .setDuration(180L)
+                    .start();
+        }
+    }
+
     private void updateResumeFabVisibility() {
         if (fabResumePill == null) return;
         if (navMode != 0 || !prefs.isShowResumeFab()) {
+            fabResumePill.animate().cancel();
             fabResumePill.setVisibility(View.GONE);
+            resumeFabHiddenByScroll = false;
             return;
         }
         VideoItem target = prefs.resolveResumeTarget(openFolder, allVideos);
@@ -2128,7 +2163,18 @@ public class MainActivity extends AppCompatActivity {
             String title = target.title == null || target.title.trim().isEmpty() ? prefs.getLastTitle() : target.title;
             tvResumeTitle.setText(title == null ? "Resume" : title);
         }
-        fabResumePill.setVisibility(target != null ? View.VISIBLE : View.GONE);
+        if (target != null) {
+            fabResumePill.animate().cancel();
+            fabResumePill.setVisibility(View.VISIBLE);
+            fabResumePill.setAlpha(1f);
+            fabResumePill.setTranslationY(0f);
+            fabResumePill.setClickable(true);
+            resumeFabHiddenByScroll = false;
+        } else {
+            fabResumePill.animate().cancel();
+            fabResumePill.setVisibility(View.GONE);
+            resumeFabHiddenByScroll = false;
+        }
     }
 
     private static int findVideoIndexByPath(ArrayList<VideoItem> list, String path) {

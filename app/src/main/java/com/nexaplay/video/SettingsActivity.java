@@ -207,12 +207,13 @@ public class SettingsActivity extends AppCompatActivity {
         addC(R.drawable.ic_sub, "Subtitle encoding", subEncs, subEncIdx, i -> prefs.raw().edit().putString("sub_enc", subEncs[i]).apply());
 
         addH("Controls & Gestures");
-        addA(R.drawable.ic_customize, "Customize player controls", "Adjust size & X/Y position of seekbar and buttons", () -> PlayerDialogsHelper.showCustomizeControlsSheet(this, prefs, null, null));
+        String uiScalePct = Math.round(prefs.getPlayerUiScale() * 100f) + "%";
+        addA(R.drawable.ic_customize, "Player UI scale", "Scale all HUD controls together (" + uiScalePct + ")", () -> PlayerDialogsHelper.showPlayerUiScaleSheet(this, prefs, this::buildRows));
         addC(R.drawable.ic_rotate, "Default orientation", new String[]{"Auto (Match Video)", "Landscape", "Portrait", "System Sensor"}, prefs.getOrientationMode(), i -> prefs.raw().edit().putInt("orient_mode", i).apply());
         addC(R.drawable.ic_touch_outline, "Double-tap seek interval", new String[]{"5s", "10s", "15s", "20s", "30s", "60s"}, idx(new int[]{5,10,15,20,30,60}, prefs.getSeekSec()), i -> prefs.raw().edit().putInt("seek_sec", new int[]{5,10,15,20,30,60}[i]).apply());
         addC(R.drawable.ic_touch_outline, "Swipe seek span", new String[]{"60s", "120s", "180s", "300s", "600s"}, idx(new int[]{60,120,180,300,600}, prefs.getSwipeSeekSpanSec()), i -> prefs.raw().edit().putInt("swipe_span_sec", new int[]{60,120,180,300,600}[i]).apply());
         addC(R.drawable.ic_history, "Auto-hide controls", new String[]{"2s", "4s", "6s", "10s"}, idx(new int[]{2000,4000,6000,10000}, prefs.getAutoHideMs()), i -> prefs.raw().edit().putInt("autohide_ms", new int[]{2000,4000,6000,10000}[i]).apply());
-        addS(R.drawable.ic_play_circle_outline, "Resume playback", "Continue from last saved position", prefs.isResumeEnabled(), v -> prefs.raw().edit().putBoolean("resume_play", v).apply());
+        addC(R.drawable.ic_play_circle_outline, "Resume playback", new String[]{"Ask every time", "Always resume playback", "Always start over"}, prefs.getResumeBehavior(), i -> prefs.setResumeBehavior(i));
         addS(R.drawable.ic_next, "Autoplay next", "When turned off, exit the playback after video ends.", prefs.isAutoNext(), v -> prefs.raw().edit().putBoolean("auto_next", v).apply());
         addC(R.drawable.ic_touch_outline, "Volume swipe side", new String[]{"Left Side", "Right Side"}, prefs.getVolumeSide(), i -> { prefs.raw().edit().putInt("vol_side", i).putInt("bright_side", i == 0 ? 1 : 0).apply(); buildRows(); });
         addC(R.drawable.ic_touch_outline, "Brightness swipe side", new String[]{"Left Side", "Right Side"}, prefs.getBrightSide(), i -> { prefs.raw().edit().putInt("bright_side", i).putInt("vol_side", i == 0 ? 1 : 0).apply(); buildRows(); });

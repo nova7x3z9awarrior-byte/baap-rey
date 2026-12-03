@@ -313,7 +313,7 @@ class VideoAdapter extends RecyclerView.Adapter<VideoAdapter.VH> {
             }
         }
 
-        h.tvBadgeNew.setVisibility(!isGrid ? View.GONE : (showBadges && item.isNew() && !item.isVaultItem && !isWatched && !isCompleted ? View.VISIBLE : View.GONE));
+        h.tvBadgeNew.setVisibility(showBadges && item.isNew() && !item.isVaultItem && !isWatched && !isCompleted ? View.VISIBLE : View.GONE);
         h.tvBadgeSrt.setVisibility(!isGrid ? View.GONE : (showBadges && item.hasSrt ? View.VISIBLE : View.GONE));
         h.tvBadge4k.setVisibility(!isGrid ? View.GONE : (showBadges && item.is4K() ? View.VISIBLE : View.GONE));
         if (h.ivFavStar != null) {

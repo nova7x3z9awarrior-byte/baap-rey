@@ -33,20 +33,41 @@ public class PrefsManager {
     public boolean isSortAsc() { return isSortAsc("__HOME__"); }
     public void setSort(int m, boolean asc) { setSort("__HOME__", m, asc); }
     public int getSortMode(String scopeKey) {
+        if (p.contains("sort_m_global")) {
+            return p.getInt("sort_m_global", 0);
+        }
         String key = (scopeKey == null || scopeKey.isEmpty()) ? "__HOME__" : scopeKey;
         return p.getInt("sort_m_" + key, 0);
     }
     public boolean isSortAsc(String scopeKey) {
+        if (p.contains("sort_a_global")) {
+            return p.getBoolean("sort_a_global", true);
+        }
         String key = (scopeKey == null || scopeKey.isEmpty()) ? "__HOME__" : scopeKey;
         return p.getBoolean("sort_a_" + key, true);
     }
     public void setSort(String scopeKey, int m, boolean asc) {
-        String key = (scopeKey == null || scopeKey.isEmpty()) ? "__HOME__" : scopeKey;
-        p.edit().putInt("sort_m_" + key, m).putBoolean("sort_a_" + key, asc).apply();
+        p.edit().putInt("sort_m_global", m).putBoolean("sort_a_global", asc).apply();
     }
     public float getDefaultSpeed() { return p.getFloat("def_speed", 1.0f); }
     public void setDefaultSpeed(float s) { p.edit().putFloat("def_speed", s).apply(); }
-    public boolean isResumeEnabled() { return p.getBoolean("resume_play", true); }
+    public static final int RESUME_ASK = 0;
+    public static final int RESUME_ALWAYS = 1;
+    public static final int RESUME_START_OVER = 2;
+    public int getResumeBehavior() {
+        if (p.contains("resume_behavior_v2")) {
+            return Math.max(0, Math.min(2, p.getInt("resume_behavior_v2", RESUME_ALWAYS)));
+        }
+        return p.getBoolean("resume_play", true) ? RESUME_ALWAYS : RESUME_START_OVER;
+    }
+    public void setResumeBehavior(int mode) {
+        int clamped = Math.max(0, Math.min(2, mode));
+        p.edit()
+                .putInt("resume_behavior_v2", clamped)
+                .putBoolean("resume_play", clamped != RESUME_START_OVER)
+                .apply();
+    }
+    public boolean isResumeEnabled() { return getResumeBehavior() != RESUME_START_OVER; }
     public boolean isAutoNext() { return p.getBoolean("auto_next", true); }
     public int getSeekSec() { return p.getInt("seek_sec", 10); }
     public int getSwipeSeekSpanSec() { return p.getInt("swipe_span_sec", 180); }
@@ -209,30 +230,23 @@ public class PrefsManager {
     public String getQuickToolsConfig() { return p.getString("quick_tools_cfg_v3", ""); }
     public void setQuickToolsConfig(String cfg) { p.edit().putString("quick_tools_cfg_v3", cfg == null ? "" : cfg).apply(); }
 
-    // --- Player Controls Customization (scale + X/Y dp offsets) ---
+    // --- Unified Player UI Scale ---
+    public float getPlayerUiScale() {
+        return Math.max(0.75f, Math.min(1.35f, p.getFloat("player_ui_scale_v1", 1.0f)));
+    }
+    public void setPlayerUiScale(float scale) {
+        p.edit().putFloat("player_ui_scale_v1", Math.max(0.75f, Math.min(1.35f, scale))).apply();
+    }
     public float getControlScale(String id) {
-        return p.getFloat("ctrl_scale_" + id, 1.0f);
+        return getPlayerUiScale();
     }
-    public int getControlOffsetX(String id) {
-        return p.getInt("ctrl_offx_" + id, 0);
-    }
-    public int getControlOffsetY(String id) {
-        return p.getInt("ctrl_offy_" + id, 0);
-    }
+    public int getControlOffsetX(String id) { return 0; }
+    public int getControlOffsetY(String id) { return 0; }
     public void setControlTransform(String id, float scale, int offXdp, int offYdp) {
-        p.edit()
-                .putFloat("ctrl_scale_" + id, Math.max(0.70f, Math.min(1.50f, scale)))
-                .putInt("ctrl_offx_" + id, Math.max(-100, Math.min(100, offXdp)))
-                .putInt("ctrl_offy_" + id, Math.max(-120, Math.min(80, offYdp)))
-                .apply();
+        setPlayerUiScale(scale);
     }
     public void resetAllControlTransforms() {
-        String[] ids = {"seekbar", "play_pause", "next", "prev", "lock", "aspect", "pip"};
-        SharedPreferences.Editor ed = p.edit();
-        for (String id : ids) {
-            ed.remove("ctrl_scale_" + id).remove("ctrl_offx_" + id).remove("ctrl_offy_" + id);
-        }
-        ed.apply();
+        p.edit().remove("player_ui_scale_v1").apply();
     }
 
     // --- Video Adjustments & Deinterlace & Per-File Overrides ---

@@ -1,7 +1,9 @@
 package com.nexaplay.video;
 
 import android.app.Dialog;
+import android.content.Context;
 import android.content.res.ColorStateList;
+import androidx.annotation.Nullable;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -907,221 +909,164 @@ final class PlayerDialogsHelper {
 
     static void showCustomizeControlsLayoutSheet(PlayerActivity act, Host host) {
         final int token = host.beginModal();
-        showCustomizeControlsSheet(act, host.getPrefs(), host::onControlsLayoutChanged, () -> host.endModal(token));
+        showPlayerUiScaleSheet(act, host.getPrefs(), host::onControlsLayoutChanged, () -> host.endModal(token));
     }
 
-    static void showCustomizeControlsSheet(android.app.Activity act, PrefsManager prefs, Runnable onChanged, Runnable onDismiss) {
-        int accent = prefs.getAccentColor();
-        BottomSheetDialog bs = new BottomSheetDialog(act);
-        LinearLayout root = new LinearLayout(act);
+    static void showPlayerUiScaleSheet(Context ctx, PrefsManager prefs, @Nullable Runnable onChanged) {
+        showPlayerUiScaleSheet(ctx, prefs, onChanged, null);
+    }
+
+    static void showPlayerUiScaleSheet(
+            Context ctx,
+            PrefsManager prefs,
+            @Nullable Runnable onChanged,
+            @Nullable Runnable onDismiss) {
+        int accent = 0xFF4A89F3;
+        BottomSheetDialog bs = new BottomSheetDialog(ctx);
+        LinearLayout root = new LinearLayout(ctx);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundResource(R.drawable.bg_sheet_dark);
-        root.setPadding(UiHelper.dp(act, 14), UiHelper.dp(act, 10), UiHelper.dp(act, 14), UiHelper.dp(act, 12));
+        root.setPadding(UiHelper.dp(ctx, 22), UiHelper.dp(ctx, 14), UiHelper.dp(ctx, 22), UiHelper.dp(ctx, 20));
 
-        View handle = new View(act);
-        handle.setBackgroundColor(0xFF2A2E3B);
-        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(UiHelper.dp(act, 34), UiHelper.dp(act, 3.5f));
+        View handle = new View(ctx);
+        GradientDrawable handleBg = new GradientDrawable();
+        handleBg.setColor(0x73FFFFFF);
+        handleBg.setCornerRadius(UiHelper.dp(ctx, 4));
+        handle.setBackground(handleBg);
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(UiHelper.dp(ctx, 36), UiHelper.dp(ctx, 4));
         hlp.gravity = Gravity.CENTER_HORIZONTAL;
+        hlp.bottomMargin = UiHelper.dp(ctx, 14);
         root.addView(handle, hlp);
 
-        TextView tvTitle = new TextView(act);
-        tvTitle.setText("Customize Controls (Size & Position)");
-        tvTitle.setTextColor(0xFFF1F3F7);
-        tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
-        tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        tvTitle.setPadding(0, UiHelper.dp(act, 8), 0, UiHelper.dp(act, 6));
-        root.addView(tvTitle);
+        LinearLayout headerRow = new LinearLayout(ctx);
+        headerRow.setOrientation(LinearLayout.HORIZONTAL);
+        headerRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView tvTitle = new TextView(ctx);
+        tvTitle.setText("Player UI scale");
+        tvTitle.setTextColor(0x99FFFFFF);
+        tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        headerRow.addView(tvTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        MaxHeightScrollView scroll = new MaxHeightScrollView(act);
-        scroll.setMaxHeightFraction(0.54f);
-        LinearLayout body = new LinearLayout(act);
-        body.setOrientation(LinearLayout.VERTICAL);
+        TextView tvPct = new TextView(ctx);
+        tvPct.setTextColor(accent);
+        tvPct.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+        tvPct.setTypeface(Typeface.DEFAULT_BOLD);
+        headerRow.addView(tvPct);
+        root.addView(headerRow);
 
-        final String[] keys = {"seekbar", "play_pause", "next", "prev", "lock", "aspect", "pip"};
-        final String[] labels = {"Progress Bar", "Play/Pause", "Next", "Previous", "Lock", "Aspect Ratio", "PiP"};
-        final int[] selectedIdx = {0};
+        TextView tvHint = new TextView(ctx);
+        tvHint.setText("Scales player buttons, icons, and progress bar uniformly");
+        tvHint.setTextColor(0x88FFFFFF);
+        tvHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        tvHint.setPadding(0, UiHelper.dp(ctx, 4), 0, UiHelper.dp(ctx, 12));
+        root.addView(tvHint);
 
-        TextView tvPick = new TextView(act);
-        tvPick.setText("Select Control");
-        tvPick.setTextColor(0xFF8E94A3);
-        tvPick.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-        tvPick.setPadding(UiHelper.dp(act, 4), UiHelper.dp(act, 2), UiHelper.dp(act, 4), UiHelper.dp(act, 6));
-        body.addView(tvPick);
-
-        android.widget.HorizontalScrollView hsv = new android.widget.HorizontalScrollView(act);
-        hsv.setHorizontalScrollBarEnabled(false);
-        LinearLayout chipRow = new LinearLayout(act);
-        chipRow.setOrientation(LinearLayout.HORIZONTAL);
-        TextView[] chips = new TextView[keys.length];
-
-        TextView tvScale = new TextView(act);
-        tvScale.setTextColor(0xFFF1F3F7);
-        tvScale.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-        SeekBar sbScale = new SeekBar(act);
-        sbScale.setMax(80); // 70% .. 150%
+        SeekBar sbScale = new SeekBar(ctx);
+        sbScale.setMax(60); // 75% .. 135%
         sbScale.setProgressTintList(ColorStateList.valueOf(accent));
-        sbScale.setThumbTintList(ColorStateList.valueOf(0xFFF1F2F6));
+        sbScale.setThumbTintList(ColorStateList.valueOf(Color.WHITE));
+        LinearLayout.LayoutParams sbLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, UiHelper.dp(ctx, 36));
+        sbLp.bottomMargin = UiHelper.dp(ctx, 12);
+        root.addView(sbScale, sbLp);
 
-        TextView tvOffX = new TextView(act);
-        tvOffX.setTextColor(0xFFF1F3F7);
-        tvOffX.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-        SeekBar sbOffX = new SeekBar(act);
-        sbOffX.setMax(200); // -100dp .. +100dp
-        sbOffX.setProgressTintList(ColorStateList.valueOf(accent));
-        sbOffX.setThumbTintList(ColorStateList.valueOf(0xFFF1F2F6));
+        final int[] presets = {85, 100, 115, 130};
+        final TextView[] presetChips = new TextView[presets.length];
+        LinearLayout chipRow = new LinearLayout(ctx);
+        chipRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams chipRowLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        chipRowLp.bottomMargin = UiHelper.dp(ctx, 16);
 
-        TextView tvOffY = new TextView(act);
-        tvOffY.setTextColor(0xFFF1F3F7);
-        tvOffY.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-        SeekBar sbOffY = new SeekBar(act);
-        sbOffY.setMax(200); // -120dp .. +80dp
-        sbOffY.setProgressTintList(ColorStateList.valueOf(accent));
-        sbOffY.setThumbTintList(ColorStateList.valueOf(0xFFF1F2F6));
-
-        final boolean[] programmaticSync = {false};
-        Runnable loadControlIntoSliders = () -> {
-            programmaticSync[0] = true;
-            String k = keys[selectedIdx[0]];
-            float s = prefs.getControlScale(k);
-            int dx = prefs.getControlOffsetX(k);
-            int dy = prefs.getControlOffsetY(k);
-
-            int pct = Math.max(70, Math.min(150, Math.round(s * 100f)));
-            sbScale.setProgress(pct - 70);
-            tvScale.setText("Button / Bar Size: " + pct + "%");
-
-            sbOffX.setProgress(Math.max(0, Math.min(200, dx + 100)));
-            tvOffX.setText("Horizontal Offset (X): " + (dx > 0 ? "+" : "") + dx + " dp");
-
-            sbOffY.setProgress(Math.max(0, Math.min(200, dy + 120)));
-            tvOffY.setText("Vertical Offset (Y): " + (dy > 0 ? "+" : "") + dy + " dp");
-
-            for (int i = 0; i < chips.length; i++) {
-                boolean active = i == selectedIdx[0];
+        final boolean[] syncing = {false};
+        Runnable syncUi = () -> {
+            syncing[0] = true;
+            int curPct = Math.max(75, Math.min(135, Math.round(prefs.getPlayerUiScale() * 100f)));
+            sbScale.setProgress(curPct - 75);
+            tvPct.setText(curPct + "%");
+            for (int i = 0; i < presets.length; i++) {
+                boolean active = Math.abs(curPct - presets[i]) <= 2;
                 if (active) {
                     GradientDrawable gd = new GradientDrawable();
                     gd.setColor(accent);
-                    gd.setCornerRadius(UiHelper.dp(act, 16));
-                    chips[i].setBackground(gd);
+                    gd.setCornerRadius(UiHelper.dp(ctx, 16));
+                    presetChips[i].setBackground(gd);
                 } else {
-                    chips[i].setBackgroundResource(R.drawable.bg_chip_pill);
+                    presetChips[i].setBackgroundResource(R.drawable.bg_chip_pill);
                 }
             }
-            programmaticSync[0] = false;
+            syncing[0] = false;
         };
 
-        for (int i = 0; i < keys.length; i++) {
-            final int idx = i;
-            TextView c = new TextView(act);
-            c.setText(labels[i]);
-            c.setTextColor(0xFFF1F3F7);
-            c.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-            c.setTypeface(Typeface.DEFAULT_BOLD);
-            c.setGravity(Gravity.CENTER);
-            c.setPadding(UiHelper.dp(act, 12), 0, UiHelper.dp(act, 12), 0);
-            c.setBackgroundResource(R.drawable.bg_chip_pill);
-            chips[i] = c;
-            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, UiHelper.dp(act, 34));
-            clp.setMarginEnd(UiHelper.dp(act, 6));
-            c.setOnClickListener(v -> {
-                selectedIdx[0] = idx;
-                loadControlIntoSliders.run();
+        for (int i = 0; i < presets.length; i++) {
+            final int p = presets[i];
+            TextView chip = new TextView(ctx);
+            chip.setText(p + "%");
+            chip.setTextColor(0xF2FFFFFF);
+            chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            chip.setTypeface(Typeface.DEFAULT_BOLD);
+            chip.setGravity(Gravity.CENTER);
+            chip.setBackgroundResource(R.drawable.bg_chip_pill);
+            chip.setOnClickListener(v -> {
+                prefs.setPlayerUiScale(p / 100f);
+                syncUi.run();
+                if (onChanged != null) onChanged.run();
             });
-            chipRow.addView(c, clp);
+            presetChips[i] = chip;
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, UiHelper.dp(ctx, 36), 1f);
+            if (i < presets.length - 1) clp.setMarginEnd(UiHelper.dp(ctx, 8));
+            chipRow.addView(chip, clp);
         }
-        hsv.addView(chipRow);
-        body.addView(hsv);
+        root.addView(chipRow, chipRowLp);
+        syncUi.run();
 
-        Runnable pushTransform = () -> {
-            if (programmaticSync[0]) return;
-            String k = keys[selectedIdx[0]];
-            float s = (70 + sbScale.getProgress()) / 100f;
-            int dx = sbOffX.getProgress() - 100;
-            int dy = sbOffY.getProgress() - 120;
-            tvScale.setText("Button / Bar Size: " + Math.round(s * 100f) + "%");
-            tvOffX.setText("Horizontal Offset (X): " + (dx > 0 ? "+" : "") + dx + " dp");
-            tvOffY.setText("Vertical Offset (Y): " + (dy > 0 ? "+" : "") + dy + " dp");
-            prefs.setControlTransform(k, s, dx, dy);
-            if (onChanged != null) onChanged.run();
-        };
-
-        SeekBar.OnSeekBarChangeListener sliderListener = new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
-                if (fromUser) pushTransform.run();
+        sbScale.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                if (!fromUser || syncing[0]) return;
+                int pct = 75 + progress;
+                tvPct.setText(pct + "%");
+                prefs.setPlayerUiScale(pct / 100f);
+                if (onChanged != null) onChanged.run();
             }
-            @Override public void onStartTrackingTouch(SeekBar s) {}
-            @Override public void onStopTrackingTouch(SeekBar s) {}
-        };
-        sbScale.setOnSeekBarChangeListener(sliderListener);
-        sbOffX.setOnSeekBarChangeListener(sliderListener);
-        sbOffY.setOnSeekBarChangeListener(sliderListener);
+            @Override public void onStartTrackingTouch(SeekBar seekBar) {}
+            @Override public void onStopTrackingTouch(SeekBar seekBar) {
+                syncUi.run();
+            }
+        });
 
-        LinearLayout.LayoutParams lblLp = new LinearLayout.LayoutParams(-1, -2);
-        lblLp.topMargin = UiHelper.dp(act, 10);
-        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(-1, UiHelper.dp(act, 34));
-        body.addView(tvScale, lblLp);
-        body.addView(sbScale, barLp);
-        body.addView(tvOffX, lblLp);
-        body.addView(sbOffX, barLp);
-        body.addView(tvOffY, lblLp);
-        body.addView(sbOffY, barLp);
-
-        loadControlIntoSliders.run();
-
-        LinearLayout btnRow = new LinearLayout(act);
+        LinearLayout btnRow = new LinearLayout(ctx);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rowLp.topMargin = UiHelper.dp(act, 10);
 
-        TextView btnResetOne = new TextView(act);
-        btnResetOne.setText("Reset Item");
-        btnResetOne.setTextColor(0xFFF1F3F7);
-        btnResetOne.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-        btnResetOne.setTypeface(Typeface.DEFAULT_BOLD);
-        btnResetOne.setGravity(Gravity.CENTER);
-        btnResetOne.setBackgroundResource(R.drawable.bg_chip_pill);
-        btnResetOne.setOnClickListener(v -> {
-            prefs.setControlTransform(keys[selectedIdx[0]], 1.0f, 0, 0);
-            loadControlIntoSliders.run();
+        TextView btnReset = new TextView(ctx);
+        btnReset.setText("Reset (100%)");
+        btnReset.setTextColor(0xF2FFFFFF);
+        btnReset.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        btnReset.setTypeface(Typeface.DEFAULT_BOLD);
+        btnReset.setGravity(Gravity.CENTER);
+        btnReset.setBackgroundResource(R.drawable.bg_chip_pill);
+        btnReset.setOnClickListener(v -> {
+            prefs.setPlayerUiScale(1.0f);
+            syncUi.run();
             if (onChanged != null) onChanged.run();
         });
-        LinearLayout.LayoutParams b1 = new LinearLayout.LayoutParams(0, UiHelper.dp(act, 38), 1f);
-        b1.setMarginEnd(UiHelper.dp(act, 6));
-        btnRow.addView(btnResetOne, b1);
+        LinearLayout.LayoutParams b1 = new LinearLayout.LayoutParams(0, UiHelper.dp(ctx, 40), 1f);
+        b1.setMarginEnd(UiHelper.dp(ctx, 8));
+        btnRow.addView(btnReset, b1);
 
-        TextView btnResetAll = new TextView(act);
-        btnResetAll.setText("Reset All");
-        btnResetAll.setTextColor(0xFFF1F3F7);
-        btnResetAll.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-        btnResetAll.setTypeface(Typeface.DEFAULT_BOLD);
-        btnResetAll.setGravity(Gravity.CENTER);
-        btnResetAll.setBackgroundResource(R.drawable.bg_chip_pill);
-        btnResetAll.setOnClickListener(v -> {
-            prefs.resetAllControlTransforms();
-            loadControlIntoSliders.run();
-            if (onChanged != null) onChanged.run();
-        });
-        LinearLayout.LayoutParams b2 = new LinearLayout.LayoutParams(0, UiHelper.dp(act, 38), 1f);
-        b2.setMarginEnd(UiHelper.dp(act, 6));
-        btnRow.addView(btnResetAll, b2);
-
-        TextView btnDone = new TextView(act);
+        TextView btnDone = new TextView(ctx);
         btnDone.setText("Done");
-        btnDone.setTextColor(0xFFF1F3F7);
-        btnDone.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        btnDone.setTextColor(Color.WHITE);
+        btnDone.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
         btnDone.setTypeface(Typeface.DEFAULT_BOLD);
         btnDone.setGravity(Gravity.CENTER);
         GradientDrawable doneBg = new GradientDrawable();
         doneBg.setColor(accent);
-        doneBg.setCornerRadius(UiHelper.dp(act, 16));
+        doneBg.setCornerRadius(UiHelper.dp(ctx, 18));
         btnDone.setBackground(doneBg);
         btnDone.setOnClickListener(v -> bs.dismiss());
-        btnRow.addView(btnDone, new LinearLayout.LayoutParams(0, UiHelper.dp(act, 38), 1.2f));
+        btnRow.addView(btnDone, new LinearLayout.LayoutParams(0, UiHelper.dp(ctx, 40), 1.2f));
 
-        body.addView(btnRow, rowLp);
-        scroll.addView(body);
-        root.addView(scroll);
+        root.addView(btnRow);
         bs.setContentView(root);
         UiHelper.setupCompactPlayerSheet(bs);
         bs.setOnDismissListener(d -> {
