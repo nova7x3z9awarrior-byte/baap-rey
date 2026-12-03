@@ -40,14 +40,18 @@ public class SubtitleOverlayView extends AppCompatTextView {
     private ScaleGestureDetector scaleDetector;
     private boolean isDragging = false;
     private boolean isPinching = false;
+    private boolean isPositionAnimating = false;
     private float downRawX = 0f, downRawY = 0f;
     private float startTransX = 0f, startTransY = 0f;
     private float lastScaledSizeSp = 20f;
     private final int touchSlop;
+    private final Runnable applyPosRun = () -> applyPosition(false);
 
     private final Runnable longPressRun = () -> {
         if (!isPinching && getVisibility() == VISIBLE) {
             isDragging = true;
+            isPositionAnimating = false;
+            animate().cancel();
             performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
             if (getParent() != null) {
                 getParent().requestDisallowInterceptTouchEvent(true);
@@ -225,7 +229,8 @@ public class SubtitleOverlayView extends AppCompatTextView {
         } else {
             setBackground(null);
         }
-        post(() -> applyPosition(false));
+        removeCallbacks(applyPosRun);
+        post(applyPosRun);
     }
 
     public void setSubtitleText(@Nullable String text) {
@@ -235,23 +240,32 @@ public class SubtitleOverlayView extends AppCompatTextView {
         }
         currentRawText = next;
         if (next.isEmpty()) {
+            removeCallbacks(applyPosRun);
+            animate().cancel();
+            isPositionAnimating = false;
             setText("");
             setVisibility(GONE);
         } else {
             setText(next);
             setVisibility(VISIBLE);
-            post(() -> applyPosition(false));
+            removeCallbacks(applyPosRun);
+            post(() -> {
+                if (!isDragging && !isPinching) {
+                    applyPosition(isPositionAnimating);
+                }
+            });
         }
     }
 
     public void updateHudClearance(int seekBarTopInParentPx, boolean hudVisible, boolean animate) {
+        removeCallbacks(applyPosRun);
         boolean changed = (this.hudVisible != hudVisible) || (this.hudSeekBarTopPx != seekBarTopInParentPx);
         this.hudVisible = hudVisible;
         this.hudSeekBarTopPx = seekBarTopInParentPx;
         if (changed || getVisibility() == VISIBLE) {
             if (getWidth() > 0 && getHeight() > 0) {
                 applyPosition(animate);
-            } else {
+            } else if (getVisibility() == VISIBLE) {
                 post(() -> applyPosition(animate));
             }
         }
@@ -286,8 +300,9 @@ public class SubtitleOverlayView extends AppCompatTextView {
                 : defaultBottomY;
 
         if (!inPipMode && hudVisible && hudSeekBarTopPx > 0) {
-            // Auto-lift 80 pixels above progress bar / floating action bar top
-            float clearedBottomY = hudSeekBarTopPx - 80f - h;
+            // Auto-lift clearly above progress bar / floating action bar top
+            int gapPx = Math.max(80, dp(16f));
+            float clearedBottomY = hudSeekBarTopPx - gapPx - h;
             if (targetY > clearedBottomY) {
                 targetY = clearedBottomY;
             }
@@ -300,19 +315,31 @@ public class SubtitleOverlayView extends AppCompatTextView {
         float transX = targetX - getLeft();
         float transY = targetY - getTop();
         animate().cancel();
-        if (animate) {
-            animate().translationX(transX).translationY(transY).setDuration(150).start();
+        if (animate && getVisibility() == VISIBLE) {
+            isPositionAnimating = true;
+            animate().translationX(transX).translationY(transY).setDuration(140)
+                    .withEndAction(() -> isPositionAnimating = false)
+                    .start();
         } else {
+            isPositionAnimating = false;
             setTranslationX(transX);
             setTranslationY(transY);
         }
     }
 
     @Override
+    protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+        super.onLayout(changed, left, top, right, bottom);
+        if (changed && getWidth() > 0 && getHeight() > 0 && !isDragging && !isPinching) {
+            applyPosition(isPositionAnimating);
+        }
+    }
+
+    @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
-        if (w > 0 && h > 0) {
-            applyPosition(false);
+        if (w > 0 && h > 0 && !isDragging && !isPinching) {
+            applyPosition(isPositionAnimating);
         }
     }
 

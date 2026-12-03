@@ -23,6 +23,10 @@
         <item name="android:alertDialogTheme">@style/NexaDialogTheme</item>
     </style>
 
+    <style name="SplashTheme" parent="AppTheme">
+        <item name="android:windowBackground">@drawable/bg_launch_splash</item>
+    </style>
+
     <style name="PlayerTheme" parent="Theme.MaterialComponents.NoActionBar">
         <item name="colorPrimary">@color/nexa_blue</item>
         <item name="colorSecondary">@color/nexa_blue</item>

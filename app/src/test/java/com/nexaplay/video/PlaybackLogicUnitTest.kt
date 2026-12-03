@@ -397,6 +397,32 @@ class PlaybackLogicUnitTest {
             File("app/src/main/java/com/nexaplay/video/SettingsActivity.java")
         ).first { it.exists() }.readText()
         assertTrue(settingsJava.contains("20sp (Default)"))
-        assertTrue(settingsJava.contains("PlayerDialogsHelper.showPlayerUiScaleSheet(this, prefs, null, this::buildRows)"))
+        assertFalse(settingsJava.contains("Player UI scale"))
+        assertFalse(settingsJava.contains("showPlayerUiScaleSheet"))
+
+        val overlayJava = listOf(
+            File("src/main/java/com/nexaplay/video/PlayerOverlayHelper.java"),
+            File("app/src/main/java/com/nexaplay/video/PlayerOverlayHelper.java")
+        ).first { it.exists() }.readText()
+        assertFalse(overlayJava.contains("Player UI\\nScale"))
+
+        val itemVideoXml = listOf(
+            File("src/main/res/layout/item_video.xml"),
+            File("app/src/main/res/layout/item_video.xml")
+        ).first { it.exists() }.readText()
+        val itemGridXml = listOf(
+            File("src/main/res/layout/item_video_grid.xml"),
+            File("app/src/main/res/layout/item_video_grid.xml")
+        ).first { it.exists() }.readText()
+        assertTrue(itemVideoXml.contains("android:padding=\"10dp\""))
+        assertTrue(itemGridXml.contains("android:padding=\"10dp\""))
+
+        val playerJava = listOf(
+            File("src/main/java/com/nexaplay/video/PlayerActivity.java"),
+            File("app/src/main/java/com/nexaplay/video/PlayerActivity.java")
+        ).first { it.exists() }.readText()
+        assertTrue(playerJava.contains("dismissAllActiveDialogs();"))
+        assertTrue(playerJava.contains("hudControlsShowing"))
+        assertFalse(playerJava.contains("postDelayed(pipDismissCleanupRun"))
     }
 }

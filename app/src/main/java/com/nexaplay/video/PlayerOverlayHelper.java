@@ -106,6 +106,7 @@ final class PlayerOverlayHelper {
 
         BottomSheetDialog bs = new BottomSheetDialog(act);
         activeSheetRef = new WeakReference<>(bs);
+        host.registerActiveDialog(bs);
         bs.setOnDismissListener(d -> {
             if (activeSheetRef.get() == bs) activeSheetRef = new WeakReference<>(null);
             host.onOverlayDrawerClosed();
@@ -654,10 +655,6 @@ final class PlayerOverlayHelper {
         addToolCell(act, grid, R.drawable.ic_cc_box, "Subtitle\nStyle", false, v -> {
             bs.dismiss();
             host.onOpenSubtitleAppearance();
-        });
-        addToolCell(act, grid, R.drawable.ic_customize, "Player UI\nScale", Math.abs(prefs.getPlayerUiScale() - 1.0f) > 0.02f, v -> {
-            bs.dismiss();
-            PlayerDialogsHelper.showCustomizeControlsLayoutSheet(act, host);
         });
         addToolCell(act, grid, R.drawable.ic_sleep, "Sleep\nTimer", host.isSleepAtEnd() || host.isSleepAtQueueEnd(), v -> {
             bs.dismiss();

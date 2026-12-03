@@ -79,6 +79,7 @@ final class PlayerDialogsHelper {
         String[] getAspectNames();
         void openExternalSubtitlePicker();
         void openAudioEffectDialog();
+        void registerActiveDialog(Dialog dialog);
     }
 
     private PlayerDialogsHelper() {}
@@ -92,6 +93,7 @@ final class PlayerDialogsHelper {
         if (tracks == null) tracks = new ArrayList<>();
 
         BottomSheetDialog bs = new BottomSheetDialog(act);
+        host.registerActiveDialog(bs);
         View root = act.getLayoutInflater().inflate(R.layout.dialog_tracks, null);
         bs.setContentView(root);
         UiHelper.setupCompactPlayerSheet(bs);
@@ -255,6 +257,7 @@ final class PlayerDialogsHelper {
         final float[] curZoom = {host.getZoomScale()};
 
         BottomSheetDialog bs = new BottomSheetDialog(act);
+        host.registerActiveDialog(bs);
         View root = act.getLayoutInflater().inflate(R.layout.sheet_aspect_ratio, null);
         bs.setContentView(root);
         UiHelper.setupCompactPlayerSheet(bs);
@@ -352,6 +355,7 @@ final class PlayerDialogsHelper {
         final int token = host.beginModal();
         PrefsManager prefs = host.getPrefs();
         BottomSheetDialog bs = new BottomSheetDialog(act);
+        host.registerActiveDialog(bs);
         View root = act.getLayoutInflater().inflate(R.layout.sheet_equalizer, null);
         bs.setContentView(root);
         UiHelper.setupCompactPlayerSheet(bs);
@@ -475,7 +479,7 @@ final class PlayerDialogsHelper {
 
         root.findViewById(R.id.btnEqSavePreset).setOnClickListener(v -> {
             EditText et = UiHelper.styledInput(act, "Preset name", null);
-            UiHelper.showDialog(UiHelper.dialogBuilder(act)
+            AlertDialog saveDlg = UiHelper.showDialog(UiHelper.dialogBuilder(act)
                     .setTitle("Save Custom EQ Preset")
                     .setView(UiHelper.wrapDialogInput(act, et))
                     .setPositiveButton("Save", (d, w) -> {
@@ -486,6 +490,7 @@ final class PlayerDialogsHelper {
                         }
                     })
                     .setNegativeButton("Cancel", null));
+            host.registerActiveDialog(saveDlg);
         });
 
         root.findViewById(R.id.btnEqPresets).setOnClickListener(v -> {
@@ -496,7 +501,7 @@ final class PlayerDialogsHelper {
             for (int i = 0; i < c; i++) labels.add(MediaPlayer.Equalizer.getPresetName(i));
             for (String cn : customNames) labels.add("★ " + cn);
 
-            UiHelper.showDialog(UiHelper.dialogBuilder(act)
+            AlertDialog presetDlg = UiHelper.showDialog(UiHelper.dialogBuilder(act)
                     .setTitle("Select EQ Preset")
                     .setItems(labels.toArray(new String[0]), (d, w) -> {
                         if (w == 0) {
@@ -532,6 +537,7 @@ final class PlayerDialogsHelper {
                             host.showHud("EQ: " + customName);
                         }
                     }));
+            host.registerActiveDialog(presetDlg);
         });
 
         bs.setOnDismissListener(d -> host.endModal(token));
@@ -590,6 +596,7 @@ final class PlayerDialogsHelper {
         int accent = prefs.getAccentColor();
 
         BottomSheetDialog bs = new BottomSheetDialog(act);
+        host.registerActiveDialog(bs);
         LinearLayout root = createSheetRoot(act, "Picture, Rotation & Deinterlace");
         MaxHeightScrollView scroll = new MaxHeightScrollView(act);
         scroll.setMaxHeightFraction(0.44f);
@@ -725,6 +732,7 @@ final class PlayerDialogsHelper {
         PrefsManager prefs = host.getPrefs();
         int accent = prefs.getAccentColor();
         BottomSheetDialog bs = new BottomSheetDialog(act);
+        host.registerActiveDialog(bs);
         LinearLayout root = createSheetRoot(act, "Subtitle Appearance & Font");
         MaxHeightScrollView scroll = new MaxHeightScrollView(act);
         scroll.setMaxHeightFraction(0.56f);
@@ -1080,6 +1088,7 @@ final class PlayerDialogsHelper {
         PrefsManager prefs = host.getPrefs();
         int accent = prefs.getAccentColor();
         BottomSheetDialog bs = new BottomSheetDialog(act);
+        host.registerActiveDialog(bs);
         LinearLayout root = createSheetRoot(act, "Sleep Timer");
 
         String[] actNames = {"Pause Playback & Keep Player Open", "Pause & Close Player"};
@@ -1129,7 +1138,7 @@ final class PlayerDialogsHelper {
                 } else {
                     EditText et = UiHelper.styledInput(act, "Minutes (e.g. 45)", "45");
                     et.setInputType(InputType.TYPE_CLASS_NUMBER);
-                    UiHelper.showDialog(UiHelper.dialogBuilder(act)
+                    AlertDialog customDlg = UiHelper.showDialog(UiHelper.dialogBuilder(act)
                             .setTitle("Custom Sleep Timer")
                             .setView(UiHelper.wrapDialogInput(act, et))
                             .setPositiveButton("Start", (d, w) -> {
@@ -1142,6 +1151,7 @@ final class PlayerDialogsHelper {
                                 } catch (Exception ignored) {}
                             })
                             .setNegativeButton("Cancel", null));
+                    host.registerActiveDialog(customDlg);
                 }
             });
             listBody.addView(row);
@@ -1161,6 +1171,7 @@ final class PlayerDialogsHelper {
                 .setTitle("Media & Playback Diagnostics")
                 .setMessage(host.buildDiagnosticsText())
                 .setPositiveButton("OK", null));
+        host.registerActiveDialog(dlg);
         dlg.setOnDismissListener(d -> host.endModal(token));
     }
 

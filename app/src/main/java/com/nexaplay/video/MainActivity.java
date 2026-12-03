@@ -150,12 +150,14 @@ public class MainActivity extends AppCompatActivity {
     public static void markLibraryDirty() { libraryLoaded = false; }
 
     @Override protected void onCreate(Bundle savedInstanceState) {
+        setTheme(R.style.AppTheme);
         prefs = new PrefsManager(this);
         loadSortForCurrentScope();
         AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES);
         super.onCreate(savedInstanceState);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         setContentView(R.layout.activity_main);
+        getWindow().setBackgroundDrawableResource(R.color.nexa_bg);
         vaultManager = new VaultManager(this);
 
         mainRoot = findViewById(R.id.mainRoot);

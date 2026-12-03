@@ -1,5 +1,6 @@
 package com.nexaplay.video;
 
+import android.app.Dialog;
 import android.app.PendingIntent;
 import android.app.PictureInPictureParams;
 import android.app.RemoteAction;
@@ -102,6 +103,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -169,6 +171,8 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     private boolean exoMediaEnded = false, exoScrubbingEnabled = false;
     private boolean wasInPipMode = false, pendingPipExitCheck = false, detachedToBgService = false;
     private boolean pipSessionActive = false, showControlsAfterPipExpand = false, savedExoTracksApplied = false;
+    private boolean hudControlsShowing = false;
+    private final ArrayList<WeakReference<Dialog>> activeDialogs = new ArrayList<>();
     private android.animation.ObjectAnimator startOverAlphaAnim = null, startOverTransYAnim = null;
     private int exoVideoWidth = 0, exoVideoHeight = 0;
     private float exoPixelRatio = 1.0f;
@@ -361,7 +365,8 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     private final Runnable pipDismissCleanupRun = () -> {
         if (isFinishing() || isDestroyed() || isChangingConfigurations()) return;
         boolean pip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode();
-        if (!pip && (pendingPipExitCheck || pipSessionActive || wasInPipMode)) {
+        boolean isStarted = getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED);
+        if (!pip && !isStarted && (pendingPipExitCheck || pipSessionActive || wasInPipMode)) {
             android.os.PowerManager pm = (android.os.PowerManager) getSystemService(Context.POWER_SERVICE);
             boolean screenOn = pm == null || pm.isInteractive();
             if (screenOn) {
@@ -371,6 +376,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     };
     private final Runnable hideRun = () -> {
         if (!isFinishing() && !isDestroyed() && !isModalOpen && controlsOverlay != null && isPlaybackRunning()) {
+            hudControlsShowing = false;
             controlsOverlay.animate().cancel();
             controlsOverlay.setAlpha(1f);
             controlsOverlay.setVisibility(View.GONE);
@@ -515,7 +521,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         }
         if (bottomControls != null) {
             bottomControls.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-                if (controlsOverlay != null && controlsOverlay.getVisibility() == View.VISIBLE
+                if (hudControlsShowing && controlsOverlay != null && controlsOverlay.getVisibility() == View.VISIBLE
                         && ((b - t) != (ob - ot) || t != ot)) {
                     updateSubtitleHudClearance(false);
                     updateStartOverPosition(false);
@@ -524,7 +530,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         }
         if (seekBar != null) {
             seekBar.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-                if (controlsOverlay != null && controlsOverlay.getVisibility() == View.VISIBLE
+                if (hudControlsShowing && controlsOverlay != null && controlsOverlay.getVisibility() == View.VISIBLE
                         && ((b - t) != (ob - ot) || t != ot)) {
                     updateSubtitleHudClearance(false);
                 }
@@ -1850,8 +1856,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     }
 
     private void updateSubtitleHudClearance(boolean animate) {
-        boolean hudShown = controlsOverlay != null && controlsOverlay.getVisibility() == View.VISIBLE;
-        updateSubtitleHudClearanceForState(hudShown, animate);
+        updateSubtitleHudClearanceForState(hudControlsShowing, animate);
     }
 
     private void updateSubtitleHudClearanceForState(boolean hudShown, boolean animate) {
@@ -1860,7 +1865,9 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             View parent = (View) subtitleOverlay.getParent();
             int pw = parent.getWidth();
             int ph = parent.getHeight();
-            if (seekBar.getHeight() > 0 && ph > 0 && seekBar.isLaidOut()) {
+            boolean layoutValid = seekBar.getHeight() > 0 && ph > 0 && seekBar.isLaidOut()
+                    && bottomControls != null && bottomControls.isShown() && !bottomControls.isLayoutRequested();
+            if (layoutValid) {
                 int[] pLoc = new int[2];
                 int[] sLoc = new int[2];
                 parent.getLocationInWindow(pLoc);
@@ -1876,44 +1883,47 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                     floatingActionsRow.getLocationInWindow(fLoc);
                     topObstacle = Math.min(topObstacle, fLoc[1] - pLoc[1]);
                 }
-                subtitleOverlay.updateHudClearance(topObstacle, true, animate);
-            } else {
-                if (pw > 0 && ph > 0 && bottomControls != null) {
-                    bottomControls.measure(
-                            View.MeasureSpec.makeMeasureSpec(pw, View.MeasureSpec.EXACTLY),
-                            View.MeasureSpec.makeMeasureSpec(ph, View.MeasureSpec.AT_MOST));
-                    int measuredBottomH = bottomControls.getMeasuredHeight();
-                    int predictedTop = Math.max(0, ph - measuredBottomH + bottomControls.getPaddingTop());
-                    subtitleOverlay.updateHudClearance(predictedTop, true, animate);
+                if (topObstacle > ph * 0.25f && topObstacle < ph) {
+                    subtitleOverlay.updateHudClearance(topObstacle, true, animate);
+                    return;
                 }
-                seekBar.post(() -> {
-                    if (isFinishing() || isDestroyed() || subtitleOverlay == null) return;
-                    boolean stillShown = controlsOverlay != null && controlsOverlay.getVisibility() == View.VISIBLE;
-                    if (!stillShown) {
-                        subtitleOverlay.updateHudClearance(-1, false, animate);
-                        return;
+            }
+            if (pw > 0 && ph > 0 && bottomControls != null) {
+                bottomControls.measure(
+                        View.MeasureSpec.makeMeasureSpec(pw, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(ph, View.MeasureSpec.AT_MOST));
+                int measuredBottomH = bottomControls.getMeasuredHeight();
+                int predictedTop = Math.max(0, ph - measuredBottomH + bottomControls.getPaddingTop());
+                subtitleOverlay.updateHudClearance(predictedTop, true, animate);
+            }
+            seekBar.post(() -> {
+                if (isFinishing() || isDestroyed() || subtitleOverlay == null) return;
+                if (!hudControlsShowing || controlsOverlay == null || controlsOverlay.getVisibility() != View.VISIBLE) {
+                    subtitleOverlay.updateHudClearance(-1, false, true);
+                    return;
+                }
+                View p = (View) subtitleOverlay.getParent();
+                if (p != null && seekBar.getHeight() > 0) {
+                    int[] pLoc = new int[2];
+                    int[] sLoc = new int[2];
+                    p.getLocationInWindow(pLoc);
+                    seekBar.getLocationInWindow(sLoc);
+                    int topObstacle = sLoc[1] - pLoc[1];
+                    if (seekBarRow != null && seekBarRow.getHeight() > 0) {
+                        int[] rLoc = new int[2];
+                        seekBarRow.getLocationInWindow(rLoc);
+                        topObstacle = Math.min(topObstacle, rLoc[1] - pLoc[1]);
                     }
-                    View p = (View) subtitleOverlay.getParent();
-                    if (p != null && seekBar.getHeight() > 0) {
-                        int[] pLoc = new int[2];
-                        int[] sLoc = new int[2];
-                        p.getLocationInWindow(pLoc);
-                        seekBar.getLocationInWindow(sLoc);
-                        int topObstacle = sLoc[1] - pLoc[1];
-                        if (seekBarRow != null && seekBarRow.getHeight() > 0) {
-                            int[] rLoc = new int[2];
-                            seekBarRow.getLocationInWindow(rLoc);
-                            topObstacle = Math.min(topObstacle, rLoc[1] - pLoc[1]);
-                        }
-                        if (floatingActionsRow != null && floatingActionsRow.getVisibility() == View.VISIBLE && floatingActionsRow.getHeight() > 0) {
-                            int[] fLoc = new int[2];
-                            floatingActionsRow.getLocationInWindow(fLoc);
-                            topObstacle = Math.min(topObstacle, fLoc[1] - pLoc[1]);
-                        }
+                    if (floatingActionsRow != null && floatingActionsRow.getVisibility() == View.VISIBLE && floatingActionsRow.getHeight() > 0) {
+                        int[] fLoc = new int[2];
+                        floatingActionsRow.getLocationInWindow(fLoc);
+                        topObstacle = Math.min(topObstacle, fLoc[1] - pLoc[1]);
+                    }
+                    if (topObstacle > p.getHeight() * 0.25f && topObstacle < p.getHeight()) {
                         subtitleOverlay.updateHudClearance(topObstacle, true, false);
                     }
-                });
-            }
+                }
+            });
         } else {
             subtitleOverlay.updateHudClearance(-1, false, animate);
         }
@@ -1921,6 +1931,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
 
     private void hideControlsImmediately() {
         handler.removeCallbacks(hideRun);
+        hudControlsShowing = false;
         if (controlsOverlay != null) {
             controlsOverlay.animate().cancel();
             controlsOverlay.setAlpha(1f);
@@ -1933,6 +1944,8 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
 
     private void hideControlsOnTap() {
         handler.removeCallbacks(hideRun);
+        hudControlsShowing = false;
+        updateSubtitleHudClearanceForState(false, true);
         if (controlsOverlay != null && controlsOverlay.getVisibility() == View.VISIBLE) {
             controlsOverlay.animate().cancel();
             controlsOverlay.animate()
@@ -1940,14 +1953,16 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                     .setDuration(130L)
                     .withEndAction(() -> {
                         if (!isFinishing() && !isDestroyed() && controlsOverlay != null) {
-                            controlsOverlay.setVisibility(View.GONE);
-                            controlsOverlay.setAlpha(1f);
+                            if (!hudControlsShowing) {
+                                controlsOverlay.setVisibility(View.GONE);
+                                controlsOverlay.setAlpha(1f);
+                                updateSubtitleHudClearanceForState(false, false);
+                            }
                         }
                     })
                     .start();
         }
         updateStartOverPosition(false);
-        updateSubtitleHudClearanceForState(false, true);
         hideSystemUI();
     }
 
@@ -1992,8 +2007,14 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         handler.removeCallbacks(hideRun);
         handler.removeCallbacks(hideHudRun);
         isModalOpen = true;
-        if (controlsOverlay != null) controlsOverlay.setVisibility(View.GONE);
+        hudControlsShowing = false;
+        if (controlsOverlay != null) {
+            controlsOverlay.animate().cancel();
+            controlsOverlay.setAlpha(1f);
+            controlsOverlay.setVisibility(View.GONE);
+        }
         hideStartOverPill(false);
+        updateSubtitleHudClearanceForState(false, false);
         if (topHudPill != null) topHudPill.setVisibility(View.GONE);
         if (seekHudContainer != null) seekHudContainer.setVisibility(View.GONE);
         if (tvGestureHud != null) tvGestureHud.setVisibility(View.GONE);
@@ -2010,9 +2031,42 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         if (isFinishing() || isDestroyed()) return;
         if (!isPlaybackRunning() && !isLocked) showControls();
         else {
-            if (controlsOverlay != null) controlsOverlay.setVisibility(View.GONE);
+            hudControlsShowing = false;
+            if (controlsOverlay != null) {
+                controlsOverlay.animate().cancel();
+                controlsOverlay.setAlpha(1f);
+                controlsOverlay.setVisibility(View.GONE);
+            }
+            updateSubtitleHudClearanceForState(false, true);
             hideSystemUI();
         }
+    }
+
+    @Override
+    public void registerActiveDialog(Dialog dialog) {
+        if (dialog == null) return;
+        for (int i = activeDialogs.size() - 1; i >= 0; i--) {
+            Dialog existing = activeDialogs.get(i).get();
+            if (existing == null || !existing.isShowing()) {
+                activeDialogs.remove(i);
+            }
+        }
+        activeDialogs.add(new WeakReference<>(dialog));
+    }
+
+    private void dismissAllActiveDialogs() {
+        modalToken++;
+        isModalOpen = false;
+        PlayerOverlayHelper.dismissAllOverlays(this, this);
+        for (int i = activeDialogs.size() - 1; i >= 0; i--) {
+            Dialog d = activeDialogs.get(i).get();
+            if (d != null && d.isShowing()) {
+                try {
+                    d.dismiss();
+                } catch (Exception ignored) {}
+            }
+        }
+        activeDialogs.clear();
     }
 
     // --- MEDIA LOADING & PLAYBACK START ---
@@ -2034,6 +2088,9 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         if (PlaylistHolder.currentList == null || PlaylistHolder.currentList.isEmpty()) { finish(); return; }
         if (PlaylistHolder.currentIndex < 0) PlaylistHolder.currentIndex = 0;
         if (PlaylistHolder.currentIndex >= PlaylistHolder.currentList.size()) PlaylistHolder.currentIndex = 0;
+
+        dismissAllActiveDialogs();
+        if (isLocked) hideControlsImmediately();
 
         final int seq = ++playbackSeq;
         pendingPlayStartRun = null;
@@ -2111,6 +2168,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             waitBox.addView(msg);
             AlertDialog waitDlg = UiHelper.showDialog(
                     UiHelper.dialogBuilder(this).setTitle("Opening Vault Item").setView(waitBox).setCancelable(false));
+            registerActiveDialog(waitDlg);
             playerBgExec.execute(() -> {
                 File f = vaultManager.getPlayableFile(item);
                 MediaProbeHelper.ProbeInfo probe = (f != null && f.exists())
@@ -2210,6 +2268,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                         showStartOverPillIfNeeded();
                     }
                 }));
+        registerActiveDialog(dlg);
         dlg.setOnDismissListener(d -> endModal(token));
     }
 
@@ -3166,12 +3225,14 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     }
 
     private void hidePipIncompatibleOverlays() {
-        PlayerOverlayHelper.dismissAllOverlays(this, this);
+        dismissAllActiveDialogs();
+        hudControlsShowing = false;
         if (controlsOverlay != null) {
             controlsOverlay.animate().cancel();
             controlsOverlay.setVisibility(View.GONE);
         }
         hideStartOverPill(false);
+        updateSubtitleHudClearanceForState(false, false);
         if (topHudPill != null) topHudPill.setVisibility(View.GONE);
         if (seekHudContainer != null) seekHudContainer.setVisibility(View.GONE);
         if (tvGestureHud != null) tvGestureHud.setVisibility(View.GONE);
@@ -3243,6 +3304,8 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                 int sh = videoStageContainer != null ? videoStageContainer.getHeight() : 0;
                 subtitleOverlay.setDisplayScaleContext(false, sw, sh);
             }
+            applyOrientationHudLayout();
+            applyResponsivePlayerPanelLayout();
             applyVideoTransform();
             if (activeEngine == ENGINE_EXO) resizeExoTextureView();
             else if (mMediaPlayer != null && mVideoLayout != null && mVideoLayout.getWidth() > 0 && mVideoLayout.getHeight() > 0) {
@@ -3250,7 +3313,13 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                 mMediaPlayer.updateVideoSurfaces();
             }
             handler.removeCallbacks(pipDismissCleanupRun);
-            handler.postDelayed(pipDismissCleanupRun, 240L);
+            if (!getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+                android.os.PowerManager pm = (android.os.PowerManager) getSystemService(Context.POWER_SERVICE);
+                boolean screenOn = pm == null || pm.isInteractive();
+                if (screenOn && !isChangingConfigurations()) {
+                    terminatePipSessionAndAudio();
+                }
+            }
         }
     }
 
@@ -3281,8 +3350,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     // --- CUSTOMIZATION & SHEETS ---
 
     private void applyControlCustomizations() {
-        if (prefs == null) return;
-        float s = prefs.getPlayerUiScale();
+        float s = 1.0f;
         View[] centerBottom = {bottomDockCard, seekBarRow, timeRow};
         for (View v : centerBottom) {
             if (v == null) continue;
@@ -3320,6 +3388,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         if (PlaylistHolder.currentList.isEmpty()) return;
         final int token = beginModal();
         BottomSheetDialog bs = new BottomSheetDialog(this);
+        registerActiveDialog(bs);
         View root = getLayoutInflater().inflate(R.layout.sheet_queue, null);
         bs.setContentView(root);
         UiHelper.setupCompactPlayerSheet(bs);
@@ -3550,6 +3619,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     private void showAudioEffectDialog() {
         final int token = beginModal();
         BottomSheetDialog bs = new BottomSheetDialog(this);
+        registerActiveDialog(bs);
         View root = getLayoutInflater().inflate(R.layout.dialog_tracks, null);
         bs.setContentView(root);
         UiHelper.setupCompactPlayerSheet(bs);
@@ -3614,6 +3684,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     private void showSpeedDialog() {
         final int token = beginModal();
         BottomSheetDialog bs = new BottomSheetDialog(this);
+        registerActiveDialog(bs);
         View root = getLayoutInflater().inflate(R.layout.sheet_speed, null);
         bs.setContentView(root);
         UiHelper.setupCompactPlayerSheet(bs);
@@ -4239,6 +4310,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         if (isModalOpen || isLocked || PlayerOverlayHelper.isAnyOverlayOpen(this)) return;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode()) return;
         handler.removeCallbacks(hideRun);
+        hudControlsShowing = true;
         showSystemBars();
         if (controlsOverlay != null) {
             controlsOverlay.animate().cancel();
@@ -4248,7 +4320,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         updateSubtitleHudClearanceForState(true, true);
         updateStartOverPosition(true);
         if (controlsOverlay != null) {
-            controlsOverlay.animate().alpha(1f).setDuration(130L).setStartDelay(70L).start();
+            controlsOverlay.animate().alpha(1f).setDuration(130L).setStartDelay(90L).start();
         }
         scheduleHide();
     }
@@ -4534,6 +4606,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
 
     @Override public void onOverlayDrawerOpened() {
         handler.removeCallbacks(hideRun);
+        hudControlsShowing = false;
         if (controlsOverlay != null) {
             controlsOverlay.animate().cancel();
             controlsOverlay.setAlpha(1f);
@@ -4638,6 +4711,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                             showHud("Added to " + existing.get(w));
                         } else promptNewPlaylistForCurrent(single);
                     }));
+            registerActiveDialog(dlg);
             dlg.setOnDismissListener(d -> endModal(token));
         } else {
             endModal(token);
@@ -4658,6 +4732,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                     }
                 })
                 .setNegativeButton("Cancel", null));
+        registerActiveDialog(dlg);
         dlg.setOnDismissListener(d -> endModal(token));
     }
     @Override public void onToggleFavouriteClicked() {
@@ -4747,6 +4822,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         if (!hasActivePlayer()) return;
         final int token = beginModal();
         BottomSheetDialog bs = new BottomSheetDialog(this);
+        registerActiveDialog(bs);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundResource(R.drawable.bg_sheet_dark);
@@ -4823,6 +4899,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         }
         final int token = beginModal();
         BottomSheetDialog bs = new BottomSheetDialog(this);
+        registerActiveDialog(bs);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundResource(R.drawable.bg_sheet_dark);
@@ -5001,6 +5078,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     protected void onResume() {
         super.onResume();
         handler.removeCallbacks(pipDismissCleanupRun);
+        wasInPipMode = false;
         pendingPipExitCheck = false;
         pipSessionActive = false;
         applyControlCustomizations();
@@ -5015,6 +5093,8 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         }
         if (!leftToBackground && resumeAfterBackground && hasStartedPlayback) {
             resumeAfterBackground = false;
+            resumePlayback();
+        } else if (!leftToBackground && hasStartedPlayback && !isPausedByUser && !isEnded && !isPlaybackRunning()) {
             resumePlayback();
         }
         if (showControlsAfterPipExpand) {
