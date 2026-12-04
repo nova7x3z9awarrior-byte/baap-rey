@@ -482,13 +482,37 @@ class PlaybackLogicUnitTest {
             File("src/main/res/drawable/ic_launcher_fg.xml"),
             File("app/src/main/res/drawable/ic_launcher_fg.xml")
         ).first { it.exists() }.readText()
-        assertTrue(fgXml.contains("nexa_logo_clean_1796383084048"))
+        assertTrue(fgXml.contains("nexa_mx_style_icon_1796406275750"))
         assertTrue(fgXml.contains("android:gravity=\"center\""))
 
         val bgXml = listOf(
             File("src/main/res/drawable/ic_launcher_bg.xml"),
             File("app/src/main/res/drawable/ic_launcher_bg.xml")
         ).first { it.exists() }.readText()
-        assertTrue(bgXml.contains("#0352DF"))
+        assertTrue(bgXml.contains("#1476FB"))
+    }
+
+    @Test
+    fun embeddedSubtitleExtractor_maintainsSortedCuesDetectsBitmapAndIntegratesWithVlc() {
+        val track = EmbeddedSubtitleExtractor.ExtractedTrack(0, 3)
+        track.addCue(SubtitleCueParser.Cue(5_000L, 7_500L, "Second cue"))
+        track.addCue(SubtitleCueParser.Cue(1_000L, 3_500L, "First cue"))
+        assertEquals(2, track.getCueCount())
+        assertEquals("First cue", track.findActiveText(2_000L))
+        assertEquals("Second cue", track.findActiveText(6_000L))
+        assertNull(track.findActiveText(4_000L))
+
+        assertTrue(EmbeddedSubtitleExtractor.isBitmapSubtitleMime("application/pgs"))
+        assertTrue(EmbeddedSubtitleExtractor.isBitmapSubtitleMime("application/vobsub"))
+        assertFalse(EmbeddedSubtitleExtractor.isBitmapSubtitleMime("application/x-subrip"))
+        assertFalse(EmbeddedSubtitleExtractor.isBitmapSubtitleMime("text/x-ssa"))
+
+        val playerJava = listOf(
+            File("src/main/java/com/nexaplay/video/PlayerActivity.java"),
+            File("app/src/main/java/com/nexaplay/video/PlayerActivity.java")
+        ).first { it.exists() }.readText()
+        assertTrue(playerJava.contains("startEmbeddedSubtitleExtractionForVlc"))
+        assertTrue(playerJava.contains("activateVlcSpuTrackForOverlayOrNative"))
+        assertTrue(playerJava.contains("vlcSubtitleTickRun"))
     }
 }

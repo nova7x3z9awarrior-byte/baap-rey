@@ -193,6 +193,11 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     private String externalSubtitleName = null;
     private boolean usingExternalSubtitle = false;
     private PreloadedSubtitles lastPreloadedSubs = null;
+    @Nullable private EmbeddedSubtitleExtractor.ExtractionHandle subExtractionHandle = null;
+    private List<EmbeddedSubtitleExtractor.ExtractedTrack> extractedEmbeddedSubTracks = Collections.emptyList();
+    @Nullable private EmbeddedSubtitleExtractor.ExtractedTrack activeEmbeddedSubTrack = null;
+    private int overlayEmbeddedSpuId = -1;
+    @Nullable private String extractedEmbeddedPath = null;
 
     private static final class PreloadedSubtitles {
         final ArrayList<File> files;
@@ -328,6 +333,23 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             }
             if (exoPlayer.isPlaying()) {
                 handler.postDelayed(this, 50L);
+            }
+        }
+    };
+
+    private final Runnable vlcSubtitleTickRun = new Runnable() {
+        @Override public void run() {
+            if (isFinishing() || isDestroyed() || activeEngine != ENGINE_VLC || mMediaPlayer == null) return;
+            boolean overlayActive = (usingExternalSubtitle && activeExternalCues != null)
+                    || (activeEmbeddedSubTrack != null && !activeEmbeddedSubTrack.isBitmap);
+            if (!overlayActive) return;
+            long pos = Math.max(0L, mMediaPlayer.getTime());
+            long now = SystemClock.elapsedRealtime();
+            if (!seekCoordinator.shouldIgnoreTimeChanged(pos, now)) {
+                updateOverlaySubtitleAt(pos);
+            }
+            if (mMediaPlayer.isPlaying()) {
+                handler.postDelayed(this, 60L);
             }
         }
     };
@@ -988,8 +1010,10 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         if (activeEngine == targetEngine) return;
         activeEngine = targetEngine;
         handler.removeCallbacks(progressTickRun);
+        handler.removeCallbacks(vlcSubtitleTickRun);
         handler.removeCallbacks(hwFallbackWatchdogRun);
         if (targetEngine == ENGINE_EXO) {
+            cancelEmbeddedSubtitleExtraction(true);
             if (mMediaPlayer != null) {
                 try { mMediaPlayer.setVolume(0); mMediaPlayer.stop(); } catch (Exception ignored) {}
             }
@@ -1467,6 +1491,10 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             boolean playing = mMediaPlayer.isPlaying();
             isPausedByUser = !playing;
             if (btnPlayPause != null) btnPlayPause.setImageResource(playing ? R.drawable.ic_pause : R.drawable.ic_play);
+            if (activePlayPath != null) {
+                startEmbeddedSubtitleExtractionForVlc(activePlayPath, playbackSeq);
+            }
+            scheduleVlcSubtitleTickIfNeeded();
         }
         syncMuteUiOnly();
         updateBgPlayTint();
@@ -2124,6 +2152,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         activeExternalCues = null;
         externalSubtitleName = null;
         usingExternalSubtitle = false;
+        cancelEmbeddedSubtitleExtraction(true);
         exoVideoWidth = 0;
         exoVideoHeight = 0;
         exoPixelRatio = 1.0f;
@@ -2656,20 +2685,41 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             if (restoreCtx == null && savedSubSpec != null && savedSubSpec.startsWith("EXT_FILE:")) {
                 restoreSavedExternalSubFileAsync(savedSubSpec.substring("EXT_FILE:".length()), seq);
             } else if (preSubs != null && preSubs.files != null && !preSubs.files.isEmpty()) {
-                boolean hasParsedPrimary = preSubs.primaryCues != null && !preSubs.primaryCues.isEmpty();
                 boolean allowAutoPreSub = savedSubSpec == null || savedSubSpec.startsWith("EXT_PRE:");
-                if (allowAutoPreSub && (restoreCtx == null || !restoreCtx.usingExternalSubtitle) && hasParsedPrimary && preSubs.primaryFile != null) {
-                    activeExternalCues = preSubs.primaryCues;
-                    externalSubtitleName = preSubs.primaryFile.getName();
-                    usingExternalSubtitle = true;
-                }
-                int startIdx = hasParsedPrimary ? 1 : 0;
-                for (int i = startIdx; i < preSubs.files.size(); i++) {
-                    mMediaPlayer.addSlave(Media.Slave.Type.Subtitle, Uri.fromFile(preSubs.files.get(i)), allowAutoPreSub && i == 0);
+                if (allowAutoPreSub && (restoreCtx == null || !restoreCtx.usingExternalSubtitle)) {
+                    File chosenFile = null;
+                    if (savedSubSpec != null && savedSubSpec.startsWith("EXT_PRE:")) {
+                        String wantName = savedSubSpec.substring("EXT_PRE:".length());
+                        for (File pf : preSubs.files) {
+                            if (wantName.equals(pf.getName())) { chosenFile = pf; break; }
+                        }
+                    }
+                    if (chosenFile != null && chosenFile != preSubs.primaryFile) {
+                        final File targetPre = chosenFile;
+                        playerBgExec.execute(() -> {
+                            List<SubtitleCueParser.Cue> parsed = SubtitleCueParser.parse(targetPre, prefs.getSubEncoding());
+                            runOnUiThread(() -> {
+                                if (isFinishing() || isDestroyed() || seq != playbackSeq) return;
+                                if (!parsed.isEmpty()) {
+                                    activeExternalCues = parsed;
+                                    externalSubtitleName = targetPre.getName();
+                                    usingExternalSubtitle = true;
+                                    disableEmbeddedSubtitleTrack();
+                                    updateOverlaySubtitleAt(getCurrentPositionMs());
+                                    scheduleVlcSubtitleTickIfNeeded();
+                                }
+                            });
+                        });
+                    } else if (preSubs.primaryCues != null && !preSubs.primaryCues.isEmpty() && preSubs.primaryFile != null) {
+                        activeExternalCues = preSubs.primaryCues;
+                        externalSubtitleName = preSubs.primaryFile.getName();
+                        usingExternalSubtitle = true;
+                    }
                 }
             }
 
             attachVlcListener(seq);
+            startEmbeddedSubtitleExtractionForVlc(playPath, seq);
             applyRatioMode();
             applyVideoTransform();
             applySpeedToActiveEngine();
@@ -2759,9 +2809,9 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                     requestSeek(abStartMs, true, true, true);
                     t = abStartMs;
                 }
-                if (usingExternalSubtitle && activeExternalCues != null && subtitleOverlay != null) {
-                    long subTimeMs = Math.round((t - subDelayMs) * (subSpeedPercent / 100.0));
-                    subtitleOverlay.setSubtitleText(SubtitleCueParser.findActiveText(activeExternalCues, subTimeMs));
+                if ((usingExternalSubtitle && activeExternalCues != null)
+                        || (activeEmbeddedSubTrack != null && !activeEmbeddedSubTrack.isBitmap)) {
+                    updateOverlaySubtitleAt(t);
                 }
                 if (seekCoordinator.shouldIgnoreTimeChanged(t, now)) return;
                 if (!isDraggingSeek) {
@@ -2790,9 +2840,11 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                         mMediaPlayer.setTime(pendingResumeMs, true);
                     }
                 }
+                scheduleVlcSubtitleTickIfNeeded();
                 syncStateToEngineHolder();
                 updatePipParams();
             } else if (ev.type == MediaPlayer.Event.Paused) {
+                handler.removeCallbacks(vlcSubtitleTickRun);
                 isPausedByUser = true;
                 btnPlayPause.setImageResource(R.drawable.ic_play);
                 updateMediaSessionState(PlaybackState.STATE_PAUSED);
@@ -2863,29 +2915,166 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
 
         String savedSub = activeKeyPath != null ? prefs.getSavedSubTrackSpec(activeKeyPath) : null;
         if (usingExternalSubtitle || "DISABLE".equals(savedSub)) {
+            activeEmbeddedSubTrack = null;
+            overlayEmbeddedSpuId = -1;
             try { mMediaPlayer.setSpuTrack(-1); } catch (Exception ignored) {}
             return;
         }
+        int chosenSpuId = mMediaPlayer.getSpuTrack();
         if (savedSub != null && !savedSub.startsWith("EXT_")) {
             MediaPlayer.TrackDescription[] tracks = mMediaPlayer.getSpuTracks();
             int matchId = findMatchingVlcTrackId(tracks, savedSub);
-            if (matchId >= 0 && mMediaPlayer.getSpuTrack() != matchId) {
-                mMediaPlayer.setSpuTrack(matchId);
-                return;
+            if (matchId >= 0) {
+                chosenSpuId = matchId;
             }
-        }
-        String slang = prefs.getPreferredSubLang().trim().toLowerCase(Locale.US);
-        if (!slang.isEmpty()) {
-            int curSpuId = mMediaPlayer.getSpuTrack();
-            MediaPlayer.TrackDescription[] tracks = mMediaPlayer.getSpuTracks();
-            if (tracks != null) {
-                for (MediaPlayer.TrackDescription td : tracks) {
-                    if (td.id >= 0 && td.name != null && td.name.toLowerCase(Locale.US).contains(slang)) {
-                        if (curSpuId != td.id) mMediaPlayer.setSpuTrack(td.id);
-                        break;
+        } else {
+            String slang = prefs.getPreferredSubLang().trim().toLowerCase(Locale.US);
+            if (!slang.isEmpty()) {
+                MediaPlayer.TrackDescription[] tracks = mMediaPlayer.getSpuTracks();
+                if (tracks != null) {
+                    for (MediaPlayer.TrackDescription td : tracks) {
+                        if (td.id >= 0 && td.name != null && td.name.toLowerCase(Locale.US).contains(slang)) {
+                            chosenSpuId = td.id;
+                            break;
+                        }
                     }
                 }
             }
+        }
+        if (chosenSpuId >= 0) {
+            activateVlcSpuTrackForOverlayOrNative(chosenSpuId);
+        }
+    }
+
+    private void cancelEmbeddedSubtitleExtraction(boolean clearTracks) {
+        handler.removeCallbacks(vlcSubtitleTickRun);
+        if (subExtractionHandle != null) {
+            subExtractionHandle.cancel();
+            subExtractionHandle = null;
+        }
+        activeEmbeddedSubTrack = null;
+        overlayEmbeddedSpuId = -1;
+        if (clearTracks) {
+            extractedEmbeddedSubTracks = Collections.emptyList();
+            extractedEmbeddedPath = null;
+        }
+    }
+
+    private void startEmbeddedSubtitleExtractionForVlc(@Nullable String playPath, int seq) {
+        if (playPath == null || playPath.isEmpty()) return;
+        if (playPath.equals(extractedEmbeddedPath) && (!extractedEmbeddedSubTracks.isEmpty() || subExtractionHandle != null)) {
+            syncActiveVlcEmbeddedOverlay();
+            return;
+        }
+        cancelEmbeddedSubtitleExtraction(true);
+        extractedEmbeddedPath = playPath;
+        subExtractionHandle = EmbeddedSubtitleExtractor.extractAsync(this, playPath, new EmbeddedSubtitleExtractor.Listener() {
+            @Override public void onTracksDiscovered(@NonNull List<EmbeddedSubtitleExtractor.ExtractedTrack> textTracks) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || seq != playbackSeq || activeEngine != ENGINE_VLC) return;
+                    extractedEmbeddedSubTracks = textTracks;
+                    syncActiveVlcEmbeddedOverlay();
+                });
+            }
+            @Override public void onExtractionCompleted(@NonNull List<EmbeddedSubtitleExtractor.ExtractedTrack> textTracks) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || seq != playbackSeq || activeEngine != ENGINE_VLC) return;
+                    extractedEmbeddedSubTracks = textTracks;
+                    syncActiveVlcEmbeddedOverlay();
+                    updateOverlaySubtitleAt(getCurrentPositionMs());
+                });
+            }
+        });
+    }
+
+    private void syncActiveVlcEmbeddedOverlay() {
+        if (activeEngine != ENGINE_VLC || mMediaPlayer == null) return;
+        String savedSub = activeKeyPath != null ? prefs.getSavedSubTrackSpec(activeKeyPath) : null;
+        if (usingExternalSubtitle || "DISABLE".equals(savedSub)) {
+            activeEmbeddedSubTrack = null;
+            overlayEmbeddedSpuId = -1;
+            try { if (mMediaPlayer.getSpuTrack() >= 0) mMediaPlayer.setSpuTrack(-1); } catch (Exception ignored) {}
+            return;
+        }
+        int targetSpu = overlayEmbeddedSpuId >= 0 ? overlayEmbeddedSpuId : mMediaPlayer.getSpuTrack();
+        if (targetSpu >= 0) {
+            activateVlcSpuTrackForOverlayOrNative(targetSpu);
+        }
+    }
+
+    @Nullable
+    private EmbeddedSubtitleExtractor.ExtractedTrack resolveExtractedTrackForVlcSpu(int spuId) {
+        if (mMediaPlayer == null || extractedEmbeddedSubTracks == null || extractedEmbeddedSubTracks.isEmpty()) return null;
+        MediaPlayer.TrackDescription[] descs = mMediaPlayer.getSpuTracks();
+        if (descs == null) return null;
+        int ordinal = -1;
+        int seen = 0;
+        String spuName = "";
+        for (MediaPlayer.TrackDescription td : descs) {
+            if (td.id < 0) continue;
+            if (td.id == spuId) {
+                ordinal = seen;
+                spuName = td.name != null ? td.name.trim().toLowerCase(Locale.US) : "";
+                break;
+            }
+            seen++;
+        }
+        if (ordinal >= 0 && ordinal < extractedEmbeddedSubTracks.size()) {
+            return extractedEmbeddedSubTracks.get(ordinal);
+        }
+        if (!spuName.isEmpty()) {
+            for (EmbeddedSubtitleExtractor.ExtractedTrack t : extractedEmbeddedSubTracks) {
+                String lbl = t.label.toLowerCase(Locale.US);
+                String lang = t.language.toLowerCase(Locale.US);
+                if ((!lbl.isEmpty() && spuName.contains(lbl)) || (!lang.isEmpty() && spuName.contains(lang))) {
+                    return t;
+                }
+            }
+        }
+        return null;
+    }
+
+    private void activateVlcSpuTrackForOverlayOrNative(int spuId) {
+        if (mMediaPlayer == null) return;
+        if (spuId < 0) {
+            activeEmbeddedSubTrack = null;
+            overlayEmbeddedSpuId = -1;
+            if (subtitleOverlay != null && !usingExternalSubtitle) subtitleOverlay.setSubtitleText("");
+            try { mMediaPlayer.setSpuTrack(-1); } catch (Exception ignored) {}
+            return;
+        }
+        EmbeddedSubtitleExtractor.ExtractedTrack matched = resolveExtractedTrackForVlcSpu(spuId);
+        if (matched != null && !matched.isBitmap) {
+            activeEmbeddedSubTrack = matched;
+            overlayEmbeddedSpuId = spuId;
+            try { if (mMediaPlayer.getSpuTrack() >= 0) mMediaPlayer.setSpuTrack(-1); } catch (Exception ignored) {}
+            updateOverlaySubtitleAt(getCurrentPositionMs());
+            scheduleVlcSubtitleTickIfNeeded();
+        } else {
+            activeEmbeddedSubTrack = null;
+            overlayEmbeddedSpuId = -1;
+            if (subtitleOverlay != null && !usingExternalSubtitle) subtitleOverlay.setSubtitleText("");
+            try { mMediaPlayer.setSpuTrack(spuId); } catch (Exception ignored) {}
+        }
+    }
+
+    private void updateOverlaySubtitleAt(long mediaTimeMs) {
+        if (subtitleOverlay == null) return;
+        long subTimeMs = Math.round((mediaTimeMs - subDelayMs) * (subSpeedPercent / 100.0));
+        if (usingExternalSubtitle && activeExternalCues != null) {
+            subtitleOverlay.setSubtitleText(SubtitleCueParser.findActiveText(activeExternalCues, subTimeMs));
+        } else if (activeEngine == ENGINE_VLC && activeEmbeddedSubTrack != null && !activeEmbeddedSubTrack.isBitmap) {
+            subtitleOverlay.setSubtitleText(activeEmbeddedSubTrack.findActiveText(subTimeMs));
+        }
+    }
+
+    private void scheduleVlcSubtitleTickIfNeeded() {
+        handler.removeCallbacks(vlcSubtitleTickRun);
+        if (activeEngine != ENGINE_VLC || mMediaPlayer == null) return;
+        boolean overlayActive = (usingExternalSubtitle && activeExternalCues != null)
+                || (activeEmbeddedSubTrack != null && !activeEmbeddedSubTrack.isBitmap);
+        if (overlayActive && mMediaPlayer.isPlaying()) {
+            handler.postDelayed(vlcSubtitleTickRun, 60L);
         }
     }
 
@@ -2929,7 +3118,11 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                     activeExternalCues = parsed;
                     externalSubtitleName = saved.getName();
                     usingExternalSubtitle = true;
+                    activeEmbeddedSubTrack = null;
+                    overlayEmbeddedSpuId = -1;
                     disableEmbeddedSubtitleTrack();
+                    updateOverlaySubtitleAt(getCurrentPositionMs());
+                    scheduleVlcSubtitleTickIfNeeded();
                 }
             });
         });
@@ -2991,6 +3184,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             exoPlayer.seekTo(targetMs);
         } else if (mMediaPlayer != null) {
             try { mMediaPlayer.setTime(targetMs, true); } catch (Exception ignored) {}
+            updateOverlaySubtitleAt(targetMs);
         }
     }
 
@@ -3963,12 +4157,19 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                             activeExternalCues = parsed;
                             externalSubtitleName = finalName;
                             usingExternalSubtitle = true;
+                            activeEmbeddedSubTrack = null;
+                            overlayEmbeddedSpuId = -1;
                             disableEmbeddedSubtitleTrack();
                             savePersistentExternalSubtitle(copied, finalName);
+                            updateOverlaySubtitleAt(getCurrentPositionMs());
+                            scheduleVlcSubtitleTickIfNeeded();
                             showHud("Subtitle loaded");
                         } else if (activeEngine == ENGINE_VLC && mMediaPlayer != null) {
                             activeExternalCues = null;
                             usingExternalSubtitle = false;
+                            activeEmbeddedSubTrack = null;
+                            overlayEmbeddedSpuId = -1;
+                            if (subtitleOverlay != null) subtitleOverlay.setSubtitleText("");
                             mMediaPlayer.addSlave(Media.Slave.Type.Subtitle, Uri.fromFile(copied), true);
                             showHud("Subtitle loaded");
                         } else {
@@ -4540,14 +4741,24 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                     }
                     if (lbl.length() == 0) lbl.append(isAudio ? "Audio Track " : "Subtitle Track ").append(flatId);
                     if (isAudio && f.channelCount > 0) lbl.append(" • ").append(f.channelCount).append("ch");
-                    entries.add(new PlayerDialogsHelper.TrackEntry(flatId++, g, t, lbl.toString(), grp.isTrackSelected(t)));
+                    boolean sel = isAudio ? grp.isTrackSelected(t) : (!usingExternalSubtitle && grp.isTrackSelected(t));
+                    entries.add(new PlayerDialogsHelper.TrackEntry(flatId++, g, t, lbl.toString(), sel));
+                }
+            }
+            if (!isAudio && lastPreloadedSubs != null && lastPreloadedSubs.files != null) {
+                for (int i = 0; i < lastPreloadedSubs.files.size(); i++) {
+                    File pf = lastPreloadedSubs.files.get(i);
+                    boolean sel = usingExternalSubtitle && pf.getName().equals(externalSubtitleName);
+                    entries.add(new PlayerDialogsHelper.TrackEntry(1000 + i, -2, i, pf.getName(), sel));
                 }
             }
             return entries;
         }
         if (mMediaPlayer != null) {
             MediaPlayer.TrackDescription[] descs = isAudio ? mMediaPlayer.getAudioTracks() : mMediaPlayer.getSpuTracks();
-            int curId = isAudio ? mMediaPlayer.getAudioTrack() : mMediaPlayer.getSpuTrack();
+            int curId = isAudio
+                    ? mMediaPlayer.getAudioTrack()
+                    : (usingExternalSubtitle ? -1 : (overlayEmbeddedSpuId >= 0 ? overlayEmbeddedSpuId : mMediaPlayer.getSpuTrack()));
             if (descs != null) {
                 for (MediaPlayer.TrackDescription td : descs) {
                     if (td.id < 0) continue;
@@ -4556,13 +4767,48 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                     entries.add(new PlayerDialogsHelper.TrackEntry(td.id, -1, -1, nm, td.id == curId));
                 }
             }
+            if (!isAudio && lastPreloadedSubs != null && lastPreloadedSubs.files != null) {
+                for (int i = 0; i < lastPreloadedSubs.files.size(); i++) {
+                    File pf = lastPreloadedSubs.files.get(i);
+                    boolean sel = usingExternalSubtitle && pf.getName().equals(externalSubtitleName);
+                    entries.add(new PlayerDialogsHelper.TrackEntry(1000 + i, -2, i, pf.getName(), sel));
+                }
+            }
         }
         return entries;
     }
 
     @Override public void selectTrackEntry(boolean isAudio, @Nullable PlayerDialogsHelper.TrackEntry entry) {
+        if (!isAudio && entry != null && entry.groupIndex == -2
+                && lastPreloadedSubs != null && lastPreloadedSubs.files != null
+                && entry.trackIndex >= 0 && entry.trackIndex < lastPreloadedSubs.files.size()) {
+            final File target = lastPreloadedSubs.files.get(entry.trackIndex);
+            final int seq = playbackSeq;
+            playerBgExec.execute(() -> {
+                List<SubtitleCueParser.Cue> parsed = SubtitleCueParser.parse(target, prefs.getSubEncoding());
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || !hasActivePlayer() || seq != playbackSeq) return;
+                    if (!parsed.isEmpty()) {
+                        activeExternalCues = parsed;
+                        externalSubtitleName = target.getName();
+                        usingExternalSubtitle = true;
+                        activeEmbeddedSubTrack = null;
+                        overlayEmbeddedSpuId = -1;
+                        disableEmbeddedSubtitleTrack();
+                        if (activeKeyPath != null && prefs != null) {
+                            prefs.saveSubTrackSpec(activeKeyPath, "EXT_PRE:" + target.getName());
+                        }
+                        updateOverlaySubtitleAt(getCurrentPositionMs());
+                        scheduleVlcSubtitleTickIfNeeded();
+                    }
+                });
+            });
+            return;
+        }
         if (!isAudio) {
             usingExternalSubtitle = false;
+            activeEmbeddedSubTrack = null;
+            overlayEmbeddedSpuId = -1;
             if (subtitleOverlay != null) subtitleOverlay.setSubtitleText("");
         }
         String savedSpec = "DISABLE";
@@ -4590,8 +4836,11 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             exoTrackSelector.setParameters(pb);
         } else if (mMediaPlayer != null) {
             int id = entry == null ? -1 : entry.id;
-            if (isAudio) mMediaPlayer.setAudioTrack(id);
-            else mMediaPlayer.setSpuTrack(id);
+            if (isAudio) {
+                mMediaPlayer.setAudioTrack(id);
+            } else {
+                activateVlcSpuTrackForOverlayOrNative(id);
+            }
             savedSpec = id < 0 ? "DISABLE" : ("VLC|" + id + "|" + (entry.label != null ? entry.label.trim() : ""));
         }
         if (activeKeyPath != null && prefs != null) {
@@ -4655,7 +4904,10 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
 
     @Override public void onSubtitleStyleChanged() {
         if (subtitleOverlay != null) subtitleOverlay.applyAppearance();
-        if (activeEngine == ENGINE_VLC && !usingExternalSubtitle) {
+        boolean overlayHandlesSubs = usingExternalSubtitle
+                || activeEngine == ENGINE_EXO
+                || (activeEmbeddedSubTrack != null && !activeEmbeddedSubTrack.isBitmap);
+        if (activeEngine == ENGINE_VLC && !overlayHandlesSubs) {
             rebuildActiveEngineAndResume("Subtitle Style Applied");
         } else {
             showHud("Subtitle Style Applied");
@@ -4732,7 +4984,10 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     @Override public long getSubDelayMs() { return subDelayMs; }
     @Override public void setSubDelayMs(long ms) {
         subDelayMs = ms;
-        if (activeEngine == ENGINE_VLC && mMediaPlayer != null) mMediaPlayer.setSpuDelay(subDelayMs * 1000L);
+        if (activeEngine == ENGINE_VLC && mMediaPlayer != null && activeEmbeddedSubTrack == null && !usingExternalSubtitle) {
+            mMediaPlayer.setSpuDelay(subDelayMs * 1000L);
+        }
+        updateOverlaySubtitleAt(getCurrentPositionMs());
     }
     @Override public int getRatioMode() { return ratioMode; }
     @Override public float getZoomScale() { return zoomScale; }
@@ -4944,13 +5199,20 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     @Override public boolean isUsingExternalSubtitle() { return usingExternalSubtitle; }
     @Override public void selectExternalSubtitle() {
         usingExternalSubtitle = true;
+        activeEmbeddedSubTrack = null;
+        overlayEmbeddedSpuId = -1;
         disableEmbeddedSubtitleTrack();
         if (activeKeyPath != null && prefs != null && externalSubtitleName != null) {
             prefs.saveSubTrackSpec(activeKeyPath, "EXT_PRE:" + externalSubtitleName);
         }
+        updateOverlaySubtitleAt(getCurrentPositionMs());
+        scheduleVlcSubtitleTickIfNeeded();
     }
     @Override public int getSubSpeedPercent() { return subSpeedPercent; }
-    @Override public void setSubSpeedPercent(int pct) { subSpeedPercent = Math.max(50, Math.min(200, pct)); }
+    @Override public void setSubSpeedPercent(int pct) {
+        subSpeedPercent = Math.max(50, Math.min(200, pct));
+        updateOverlaySubtitleAt(getCurrentPositionMs());
+    }
     @Override public void resetSubtitlePosition() { if (subtitleOverlay != null) subtitleOverlay.resetPosition(); }
 
     private void updateAbBadgeUi() {
@@ -5296,6 +5558,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         playbackSeq++;
         pendingPausedFrameRefresh = false;
         pendingPlayStartRun = null;
+        cancelEmbeddedSubtitleExtraction(true);
         handler.removeCallbacksAndMessages(null);
         playerBgExec.shutdownNow();
         NexaPlaybackEngineHolder holder = NexaPlaybackEngineHolder.get();
