@@ -233,13 +233,13 @@ public class SettingsActivity extends AppCompatActivity {
 
         addH("Player Controls Position");
         addA(R.drawable.ic_sliders, "Top Icons (Screenshot, Mute, Rotate)", formatPairPos(prefs.getHudTopToolsOffsetX(), prefs.getHudTopToolsOffsetY()), () ->
-                PlayerDialogsHelper.showHudPositionsSheet(this, prefs, null, this::buildRows, 0));
+                PlayerDialogsHelper.showHudPositionsSheet(this, prefs, this::buildRows, null, 0));
         addA(R.drawable.ic_customize, "Floating Tool Bar (6 Icons)", formatPairPos(prefs.getHudFloatToolsOffsetX(), prefs.getHudFloatToolsOffsetY()), () ->
-                PlayerDialogsHelper.showHudPositionsSheet(this, prefs, null, this::buildRows, 1));
+                PlayerDialogsHelper.showHudPositionsSheet(this, prefs, this::buildRows, null, 1));
         addA(R.drawable.ic_sliders, "Progress Bar & Timestamps", formatVertPos(prefs.getHudSeekGroupOffsetY()), () ->
-                PlayerDialogsHelper.showHudPositionsSheet(this, prefs, null, this::buildRows, 2));
+                PlayerDialogsHelper.showHudPositionsSheet(this, prefs, this::buildRows, null, 2));
         addA(R.drawable.ic_play_settings, "Bottom Control Panel (Play, Next, Seek)", formatVertPos(prefs.getHudBottomDockOffsetY()), () ->
-                PlayerDialogsHelper.showHudPositionsSheet(this, prefs, null, this::buildRows, 3));
+                PlayerDialogsHelper.showHudPositionsSheet(this, prefs, this::buildRows, null, 3));
         addA(R.drawable.ic_refresh, "Reset All Control Positions", "Restore top, floating, seek bar & bottom panel positions", () -> {
             prefs.resetHudControlPositions();
             buildRows();

@@ -467,5 +467,28 @@ class PlaybackLogicUnitTest {
         assertTrue(settingsJava.contains("Floating Tool Bar (6 Icons)"))
         assertTrue(settingsJava.contains("Progress Bar & Timestamps"))
         assertTrue(settingsJava.contains("Bottom Control Panel (Play, Next, Seek)"))
+        assertTrue(settingsJava.contains("showHudPositionsSheet(this, prefs, this::buildRows, null, 0)"))
+
+        val dialogsJava = listOf(
+            File("src/main/java/com/nexaplay/video/PlayerDialogsHelper.java"),
+            File("app/src/main/java/com/nexaplay/video/PlayerDialogsHelper.java")
+        ).first { it.exists() }.readText()
+        assertTrue(dialogsJava.contains("boolean singleGroupOnly = (focusGroupIndex >= 0 && focusGroupIndex <= 3)"))
+        assertTrue(dialogsJava.contains("UiHelper.setupCompactPlayerSheet(bs, livePreview ? 0.24f : 0.42f)"))
+        assertTrue(dialogsJava.contains("final boolean[] committed = {false};"))
+        assertTrue(dialogsJava.contains("cardScroll.setMaxHeightFraction"))
+
+        val fgXml = listOf(
+            File("src/main/res/drawable/ic_launcher_fg.xml"),
+            File("app/src/main/res/drawable/ic_launcher_fg.xml")
+        ).first { it.exists() }.readText()
+        assertTrue(fgXml.contains("nexa_logo_clean_1796383084048"))
+        assertTrue(fgXml.contains("android:gravity=\"center\""))
+
+        val bgXml = listOf(
+            File("src/main/res/drawable/ic_launcher_bg.xml"),
+            File("app/src/main/res/drawable/ic_launcher_bg.xml")
+        ).first { it.exists() }.readText()
+        assertTrue(bgXml.contains("#0352DF"))
     }
 }

@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/ic_launcher_nexa_art"
+        android:drawable="@drawable/nexa_logo_clean_1796383084048"
         android:gravity="center" />
 </layer-list>

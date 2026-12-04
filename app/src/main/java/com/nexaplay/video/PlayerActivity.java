@@ -3482,32 +3482,36 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         }
 
         if (prefs != null) {
-            int topX = prefs.getHudTopToolsOffsetX();
-            int topY = prefs.getHudTopToolsOffsetY();
-            if (topRightIconsLand != null) {
-                topRightIconsLand.setTranslationX(UiHelper.dp(this, topX));
-                topRightIconsLand.setTranslationY(UiHelper.dp(this, topY));
-            }
-            if (topRightIconsPort != null) {
-                topRightIconsPort.setTranslationX(UiHelper.dp(this, topX));
-                topRightIconsPort.setTranslationY(UiHelper.dp(this, -2 + topY));
-            }
-
-            int floatX = prefs.getHudFloatToolsOffsetX();
-            int floatY = prefs.getHudFloatToolsOffsetY();
-            if (floatingActionsRow != null) {
-                floatingActionsRow.setTranslationX(UiHelper.dp(this, floatX));
-                floatingActionsRow.setTranslationY(UiHelper.dp(this, floatY));
-            }
-
-            int seekY = prefs.getHudSeekGroupOffsetY();
-            float seekTransY = UiHelper.dp(this, 2 + seekY);
-            if (seekBarRow != null) seekBarRow.setTranslationY(seekTransY);
-            if (timeRow != null) timeRow.setTranslationY(seekTransY);
-
-            int dockY = prefs.getHudBottomDockOffsetY();
-            if (bottomDockCard != null) bottomDockCard.setTranslationY(UiHelper.dp(this, dockY));
+            applyHudOffsets(
+                    prefs.getHudTopToolsOffsetX(),
+                    prefs.getHudTopToolsOffsetY(),
+                    prefs.getHudFloatToolsOffsetX(),
+                    prefs.getHudFloatToolsOffsetY(),
+                    prefs.getHudSeekGroupOffsetY(),
+                    prefs.getHudBottomDockOffsetY());
+        } else {
+            updateStartOverPosition(false);
+            updateSubtitleHudClearance(false);
         }
+    }
+
+    private void applyHudOffsets(int topX, int topY, int floatX, int floatY, int seekY, int dockY) {
+        if (topRightIconsLand != null) {
+            topRightIconsLand.setTranslationX(UiHelper.dp(this, topX));
+            topRightIconsLand.setTranslationY(UiHelper.dp(this, topY));
+        }
+        if (topRightIconsPort != null) {
+            topRightIconsPort.setTranslationX(UiHelper.dp(this, topX));
+            topRightIconsPort.setTranslationY(UiHelper.dp(this, -2 + topY));
+        }
+        if (floatingActionsRow != null) {
+            floatingActionsRow.setTranslationX(UiHelper.dp(this, floatX));
+            floatingActionsRow.setTranslationY(UiHelper.dp(this, floatY));
+        }
+        float seekTransY = UiHelper.dp(this, 2 + seekY);
+        if (seekBarRow != null) seekBarRow.setTranslationY(seekTransY);
+        if (timeRow != null) timeRow.setTranslationY(seekTransY);
+        if (bottomDockCard != null) bottomDockCard.setTranslationY(UiHelper.dp(this, dockY));
 
         updateStartOverPosition(false);
         updateSubtitleHudClearance(false);
@@ -4663,6 +4667,10 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     }
 
     @Override public void onControlsLayoutChanged() { applyControlCustomizations(); }
+
+    @Override public void previewHudControlPositions(int topX, int topY, int floatX, int floatY, int seekY, int dockY) {
+        applyHudOffsets(topX, topY, floatX, floatY, seekY, dockY);
+    }
 
     @Override public void onControlsPreviewStarted() {
         if (isFinishing() || isDestroyed() || controlsOverlay == null) return;

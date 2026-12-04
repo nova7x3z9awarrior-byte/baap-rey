@@ -94,15 +94,19 @@ final class UiHelper {
     }
 
     static void setupBottomSheet(BottomSheetDialog bs) {
-        configureSheet(bs, false);
+        configureSheet(bs, false, -1f);
     }
 
     static void setupCompactPlayerSheet(BottomSheetDialog bs) {
-        configureSheet(bs, true);
+        configureSheet(bs, true, 0.42f);
+    }
+
+    static void setupCompactPlayerSheet(BottomSheetDialog bs, float dimAmount) {
+        configureSheet(bs, true, dimAmount);
     }
 
     static void setupNonDraggableSheet(BottomSheetDialog bs, boolean compactPlayer, boolean cancelOnOutsideTouch) {
-        configureSheet(bs, compactPlayer);
+        configureSheet(bs, compactPlayer, compactPlayer ? 0.42f : -1f);
         bs.setCancelable(cancelOnOutsideTouch);
         bs.setCanceledOnTouchOutside(cancelOnOutsideTouch);
         bs.setOnShowListener(dialog -> {
@@ -127,13 +131,13 @@ final class UiHelper {
         } catch (Exception ignored) {}
     }
 
-    private static void configureSheet(BottomSheetDialog bs, boolean compactPlayer) {
+    private static void configureSheet(BottomSheetDialog bs, boolean compactPlayer, float dimAmount) {
         bs.setCancelable(true);
         bs.setCanceledOnTouchOutside(true);
         bs.setOnShowListener(dialog -> {
             Window w = bs.getWindow();
-            if (w != null && compactPlayer) {
-                w.setDimAmount(0.42f);
+            if (w != null && dimAmount >= 0f) {
+                w.setDimAmount(dimAmount);
             }
             View sheet = bs.findViewById(com.google.android.material.R.id.design_bottom_sheet);
             if (sheet != null) {
