@@ -60,6 +60,7 @@ final class PlayerDialogsHelper {
         void onSubtitleStyleChanged();
         void onSubtitlePreviewChanged();
         void onControlsLayoutChanged();
+        void onControlsPreviewStarted();
         void onVideoFilterChanged();
         void onVideoRotationChanged(int degrees);
         void scheduleSleepTimer(long delayMs, boolean atEndOfVideo, boolean atEndOfQueue);
@@ -925,24 +926,50 @@ final class PlayerDialogsHelper {
 
     static void showCustomizeControlsLayoutSheet(PlayerActivity act, Host host) {
         final int token = host.beginModal();
-        showPlayerUiScaleSheet(act, host.getPrefs(), host::onControlsLayoutChanged, () -> host.endModal(token));
+        host.onControlsPreviewStarted();
+        showHudPositionsSheet(
+                act,
+                host.getPrefs(),
+                host::onControlsLayoutChanged,
+                () -> host.endModal(token),
+                -1,
+                true,
+                host::registerActiveDialog);
     }
 
-    static void showPlayerUiScaleSheet(Context ctx, PrefsManager prefs, @Nullable Runnable onChanged) {
-        showPlayerUiScaleSheet(ctx, prefs, onChanged, null);
-    }
-
-    static void showPlayerUiScaleSheet(
+    static void showHudPositionsSheet(
             Context ctx,
             PrefsManager prefs,
             @Nullable Runnable onChanged,
-            @Nullable Runnable onDismiss) {
+            @Nullable Runnable onDismiss,
+            int focusGroupIndex) {
+        showHudPositionsSheet(ctx, prefs, onChanged, onDismiss, focusGroupIndex, false, null);
+    }
+
+    private interface IntSupplierFn {
+        int get();
+    }
+
+    private interface IntConsumerFn {
+        void accept(int val);
+    }
+
+    private static void showHudPositionsSheet(
+            Context ctx,
+            PrefsManager prefs,
+            @Nullable Runnable onChanged,
+            @Nullable Runnable onDismiss,
+            int focusGroupIndex,
+            boolean livePreview,
+            @Nullable java.util.function.Consumer<Dialog> dialogRegistrar) {
         int accent = 0xFF4A89F3;
         BottomSheetDialog bs = new BottomSheetDialog(ctx);
+        if (dialogRegistrar != null) dialogRegistrar.accept(bs);
+
         LinearLayout root = new LinearLayout(ctx);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundResource(R.drawable.bg_sheet_dark);
-        root.setPadding(UiHelper.dp(ctx, 22), UiHelper.dp(ctx, 14), UiHelper.dp(ctx, 22), UiHelper.dp(ctx, 20));
+        root.setPadding(UiHelper.dp(ctx, 18), UiHelper.dp(ctx, 12), UiHelper.dp(ctx, 18), UiHelper.dp(ctx, 16));
 
         View handle = new View(ctx);
         GradientDrawable handleBg = new GradientDrawable();
@@ -951,123 +978,111 @@ final class PlayerDialogsHelper {
         handle.setBackground(handleBg);
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(UiHelper.dp(ctx, 36), UiHelper.dp(ctx, 4));
         hlp.gravity = Gravity.CENTER_HORIZONTAL;
-        hlp.bottomMargin = UiHelper.dp(ctx, 14);
+        hlp.bottomMargin = UiHelper.dp(ctx, 10);
         root.addView(handle, hlp);
 
-        LinearLayout headerRow = new LinearLayout(ctx);
-        headerRow.setOrientation(LinearLayout.HORIZONTAL);
-        headerRow.setGravity(Gravity.CENTER_VERTICAL);
         TextView tvTitle = new TextView(ctx);
-        tvTitle.setText("Player UI scale");
-        tvTitle.setTextColor(0x99FFFFFF);
-        tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
-        headerRow.addView(tvTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        tvTitle.setText("Player Controls Position");
+        tvTitle.setTextColor(0xFFF2F3F5);
+        tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+        tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        root.addView(tvTitle);
 
-        TextView tvPct = new TextView(ctx);
-        tvPct.setTextColor(accent);
-        tvPct.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
-        tvPct.setTypeface(Typeface.DEFAULT_BOLD);
-        headerRow.addView(tvPct);
-        root.addView(headerRow);
+        TextView tvSub = new TextView(ctx);
+        tvSub.setText(livePreview
+                ? "Drag sliders to move control groups live on screen"
+                : "Adjust each player HUD group position in dp");
+        tvSub.setTextColor(0xFF9EA4B0);
+        tvSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        tvSub.setPadding(0, UiHelper.dp(ctx, 2), 0, UiHelper.dp(ctx, 10));
+        root.addView(tvSub);
 
-        TextView tvHint = new TextView(ctx);
-        tvHint.setText("Scales player buttons, icons, and progress bar uniformly");
-        tvHint.setTextColor(0x88FFFFFF);
-        tvHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-        tvHint.setPadding(0, UiHelper.dp(ctx, 4), 0, UiHelper.dp(ctx, 12));
-        root.addView(tvHint);
+        MaxHeightScrollView scroll = new MaxHeightScrollView(ctx);
+        scroll.setMaxHeightFraction(livePreview ? 0.44f : 0.62f);
+        LinearLayout body = new LinearLayout(ctx);
+        body.setOrientation(LinearLayout.VERTICAL);
 
-        SeekBar sbScale = new SeekBar(ctx);
-        sbScale.setMax(60); // 75% .. 135%
-        sbScale.setProgressTintList(ColorStateList.valueOf(accent));
-        sbScale.setThumbTintList(ColorStateList.valueOf(Color.WHITE));
-        LinearLayout.LayoutParams sbLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, UiHelper.dp(ctx, 36));
-        sbLp.bottomMargin = UiHelper.dp(ctx, 12);
-        root.addView(sbScale, sbLp);
+        final ArrayList<Runnable> refreshRunners = new ArrayList<>();
+        final View[] sectionCards = new View[4];
 
-        final int[] presets = {85, 100, 115, 130};
-        final TextView[] presetChips = new TextView[presets.length];
-        LinearLayout chipRow = new LinearLayout(ctx);
-        chipRow.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams chipRowLp = new LinearLayout.LayoutParams(
+        // 1. Top Utility Icons (Screenshot, Mute, Rotate)
+        sectionCards[0] = addHudSectionCard(
+                ctx, body, accent, focusGroupIndex == 0,
+                "Top Icons (Screenshot, Mute, Rotate)",
+                "Moves these 3 top icons together left/right & up/down",
+                () -> {
+                    prefs.setHudTopToolsOffsetX(0);
+                    prefs.setHudTopToolsOffsetY(0);
+                },
+                refreshRunners, onChanged,
+                new String[]{"Left ↔ Right", "Up ↕ Down"},
+                new boolean[]{true, false},
+                new IntSupplierFn[]{prefs::getHudTopToolsOffsetX, prefs::getHudTopToolsOffsetY},
+                new IntConsumerFn[]{prefs::setHudTopToolsOffsetX, prefs::setHudTopToolsOffsetY});
+
+        // 2. Floating Tool Icons (6 Icons together)
+        sectionCards[1] = addHudSectionCard(
+                ctx, body, accent, focusGroupIndex == 1,
+                "Floating Tool Bar (6 Icons)",
+                "Moves Audio, Subtitle, BG Play, PiP, Speed & Tools together",
+                () -> {
+                    prefs.setHudFloatToolsOffsetX(0);
+                    prefs.setHudFloatToolsOffsetY(0);
+                },
+                refreshRunners, onChanged,
+                new String[]{"Left ↔ Right", "Up ↕ Down"},
+                new boolean[]{true, false},
+                new IntSupplierFn[]{prefs::getHudFloatToolsOffsetX, prefs::getHudFloatToolsOffsetY},
+                new IntConsumerFn[]{prefs::setHudFloatToolsOffsetX, prefs::setHudFloatToolsOffsetY});
+
+        // 3. Progress Bar & Timestamps (Attached)
+        sectionCards[2] = addHudSectionCard(
+                ctx, body, accent, focusGroupIndex == 2,
+                "Progress Bar & Timestamps",
+                "Moves seek bar and current/remaining time together up/down",
+                () -> prefs.setHudSeekGroupOffsetY(0),
+                refreshRunners, onChanged,
+                new String[]{"Up ↕ Down"},
+                new boolean[]{false},
+                new IntSupplierFn[]{prefs::getHudSeekGroupOffsetY},
+                new IntConsumerFn[]{prefs::setHudSeekGroupOffsetY});
+
+        // 4. Bottom Control Panel (Dock)
+        sectionCards[3] = addHudSectionCard(
+                ctx, body, accent, focusGroupIndex == 3,
+                "Bottom Control Panel",
+                "Moves Lock, Rewind, Prev, Play/Pause, Next, Forward & Fit up/down",
+                () -> prefs.setHudBottomDockOffsetY(0),
+                refreshRunners, onChanged,
+                new String[]{"Up ↕ Down"},
+                new boolean[]{false},
+                new IntSupplierFn[]{prefs::getHudBottomDockOffsetY},
+                new IntConsumerFn[]{prefs::setHudBottomDockOffsetY});
+
+        scroll.addView(body);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        chipRowLp.bottomMargin = UiHelper.dp(ctx, 16);
-
-        final boolean[] syncing = {false};
-        Runnable syncUi = () -> {
-            syncing[0] = true;
-            int curPct = Math.max(75, Math.min(135, Math.round(prefs.getPlayerUiScale() * 100f)));
-            sbScale.setProgress(curPct - 75);
-            tvPct.setText(curPct + "%");
-            for (int i = 0; i < presets.length; i++) {
-                boolean active = Math.abs(curPct - presets[i]) <= 2;
-                if (active) {
-                    GradientDrawable gd = new GradientDrawable();
-                    gd.setColor(accent);
-                    gd.setCornerRadius(UiHelper.dp(ctx, 16));
-                    presetChips[i].setBackground(gd);
-                } else {
-                    presetChips[i].setBackgroundResource(R.drawable.bg_chip_pill);
-                }
-            }
-            syncing[0] = false;
-        };
-
-        for (int i = 0; i < presets.length; i++) {
-            final int p = presets[i];
-            TextView chip = new TextView(ctx);
-            chip.setText(p + "%");
-            chip.setTextColor(0xF2FFFFFF);
-            chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-            chip.setTypeface(Typeface.DEFAULT_BOLD);
-            chip.setGravity(Gravity.CENTER);
-            chip.setBackgroundResource(R.drawable.bg_chip_pill);
-            chip.setOnClickListener(v -> {
-                prefs.setPlayerUiScale(p / 100f);
-                syncUi.run();
-                if (onChanged != null) onChanged.run();
-            });
-            presetChips[i] = chip;
-            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, UiHelper.dp(ctx, 36), 1f);
-            if (i < presets.length - 1) clp.setMarginEnd(UiHelper.dp(ctx, 8));
-            chipRow.addView(chip, clp);
-        }
-        root.addView(chipRow, chipRowLp);
-        syncUi.run();
-
-        sbScale.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                if (!fromUser || syncing[0]) return;
-                int pct = 75 + progress;
-                tvPct.setText(pct + "%");
-                prefs.setPlayerUiScale(pct / 100f);
-                if (onChanged != null) onChanged.run();
-            }
-            @Override public void onStartTrackingTouch(SeekBar seekBar) {}
-            @Override public void onStopTrackingTouch(SeekBar seekBar) {
-                syncUi.run();
-            }
-        });
+        slp.bottomMargin = UiHelper.dp(ctx, 10);
+        root.addView(scroll, slp);
 
         LinearLayout btnRow = new LinearLayout(ctx);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
 
-        TextView btnReset = new TextView(ctx);
-        btnReset.setText("Reset (100%)");
-        btnReset.setTextColor(0xF2FFFFFF);
-        btnReset.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
-        btnReset.setTypeface(Typeface.DEFAULT_BOLD);
-        btnReset.setGravity(Gravity.CENTER);
-        btnReset.setBackgroundResource(R.drawable.bg_chip_pill);
-        btnReset.setOnClickListener(v -> {
-            prefs.setPlayerUiScale(1.0f);
-            syncUi.run();
+        TextView btnResetAll = new TextView(ctx);
+        btnResetAll.setText("Reset All");
+        btnResetAll.setTextColor(0xF2FFFFFF);
+        btnResetAll.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        btnResetAll.setTypeface(Typeface.DEFAULT_BOLD);
+        btnResetAll.setGravity(Gravity.CENTER);
+        btnResetAll.setBackgroundResource(R.drawable.bg_chip_pill);
+        btnResetAll.setOnClickListener(v -> {
+            prefs.resetHudControlPositions();
+            for (Runnable r : refreshRunners) r.run();
             if (onChanged != null) onChanged.run();
         });
         LinearLayout.LayoutParams b1 = new LinearLayout.LayoutParams(0, UiHelper.dp(ctx, 40), 1f);
         b1.setMarginEnd(UiHelper.dp(ctx, 8));
-        btnRow.addView(btnReset, b1);
+        btnRow.addView(btnResetAll, b1);
 
         TextView btnDone = new TextView(ctx);
         btnDone.setText("Done");
@@ -1080,15 +1095,211 @@ final class PlayerDialogsHelper {
         doneBg.setCornerRadius(UiHelper.dp(ctx, 18));
         btnDone.setBackground(doneBg);
         btnDone.setOnClickListener(v -> bs.dismiss());
-        btnRow.addView(btnDone, new LinearLayout.LayoutParams(0, UiHelper.dp(ctx, 40), 1.2f));
-
+        btnRow.addView(btnDone, new LinearLayout.LayoutParams(0, UiHelper.dp(ctx, 40), 1.3f));
         root.addView(btnRow);
+
         bs.setContentView(root);
-        UiHelper.setupNonDraggableSheet(bs, true, false);
+        UiHelper.setupNonDraggableSheet(bs, true, livePreview);
         bs.setOnDismissListener(d -> {
             if (onDismiss != null) onDismiss.run();
         });
         bs.show();
+
+        if (focusGroupIndex >= 0 && focusGroupIndex < sectionCards.length && sectionCards[focusGroupIndex] != null) {
+            final View target = sectionCards[focusGroupIndex];
+            scroll.post(() -> scroll.smoothScrollTo(0, Math.max(0, target.getTop() - UiHelper.dp(ctx, 6))));
+        }
+    }
+
+    private static View addHudSectionCard(
+            Context ctx,
+            LinearLayout parent,
+            int accent,
+            boolean highlighted,
+            String title,
+            String subtitle,
+            Runnable onSectionReset,
+            ArrayList<Runnable> refreshRunners,
+            @Nullable Runnable onChanged,
+            String[] axisLabels,
+            boolean[] isHorizontalAxis,
+            IntSupplierFn[] getters,
+            IntConsumerFn[] setters) {
+        LinearLayout card = new LinearLayout(ctx);
+        card.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable cardBg = new GradientDrawable();
+        cardBg.setColor(0xFF191C24);
+        cardBg.setCornerRadius(UiHelper.dp(ctx, 14));
+        cardBg.setStroke(UiHelper.dp(ctx, highlighted ? 1.5f : 1f), highlighted ? accent : 0x26FFFFFF);
+        card.setBackground(cardBg);
+        int pad = UiHelper.dp(ctx, 12);
+        card.setPadding(pad, pad, pad, pad);
+
+        LinearLayout header = new LinearLayout(ctx);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+
+        LinearLayout titleCol = new LinearLayout(ctx);
+        titleCol.setOrientation(LinearLayout.VERTICAL);
+        TextView tvT = new TextView(ctx);
+        tvT.setText(title);
+        tvT.setTextColor(0xFFF2F3F5);
+        tvT.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        tvT.setTypeface(Typeface.DEFAULT_BOLD);
+        titleCol.addView(tvT);
+
+        TextView tvS = new TextView(ctx);
+        tvS.setText(subtitle);
+        tvS.setTextColor(0xFF8E94A3);
+        tvS.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        tvS.setPadding(0, UiHelper.dp(ctx, 2), UiHelper.dp(ctx, 8), 0);
+        titleCol.addView(tvS);
+        header.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView btnResetSec = new TextView(ctx);
+        btnResetSec.setText("Reset");
+        btnResetSec.setTextColor(0xFF65A3FF);
+        btnResetSec.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        btnResetSec.setTypeface(Typeface.DEFAULT_BOLD);
+        btnResetSec.setBackgroundResource(R.drawable.bg_chip_pill);
+        btnResetSec.setGravity(Gravity.CENTER);
+        btnResetSec.setPadding(UiHelper.dp(ctx, 10), UiHelper.dp(ctx, 5), UiHelper.dp(ctx, 10), UiHelper.dp(ctx, 5));
+        header.addView(btnResetSec);
+        card.addView(header);
+
+        final ArrayList<Runnable> localSyncs = new ArrayList<>();
+        for (int i = 0; i < axisLabels.length; i++) {
+            Runnable sync = addHudAxisControl(
+                    ctx, card, accent, axisLabels[i], isHorizontalAxis[i], getters[i], setters[i], onChanged);
+            localSyncs.add(sync);
+            refreshRunners.add(sync);
+        }
+
+        btnResetSec.setOnClickListener(v -> {
+            onSectionReset.run();
+            for (Runnable r : localSyncs) r.run();
+            if (onChanged != null) onChanged.run();
+        });
+
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp.bottomMargin = UiHelper.dp(ctx, 10);
+        parent.addView(card, clp);
+        return card;
+    }
+
+    private static Runnable addHudAxisControl(
+            Context ctx,
+            LinearLayout parent,
+            int accent,
+            String axisLabel,
+            boolean horizontal,
+            IntSupplierFn getter,
+            IntConsumerFn setter,
+            @Nullable Runnable onChanged) {
+        final int minDp = PrefsManager.HUD_OFFSET_MIN_DP;
+        final int maxDp = PrefsManager.HUD_OFFSET_MAX_DP;
+        final int range = maxDp - minDp;
+
+        LinearLayout labelRow = new LinearLayout(ctx);
+        labelRow.setOrientation(LinearLayout.HORIZONTAL);
+        labelRow.setGravity(Gravity.CENTER_VERTICAL);
+        labelRow.setPadding(0, UiHelper.dp(ctx, 8), 0, UiHelper.dp(ctx, 2));
+
+        TextView tvAxis = new TextView(ctx);
+        tvAxis.setText(axisLabel);
+        tvAxis.setTextColor(0xFFD0D4DC);
+        tvAxis.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        labelRow.addView(tvAxis, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView tvVal = new TextView(ctx);
+        tvVal.setTextColor(0xFF65A3FF);
+        tvVal.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        tvVal.setTypeface(Typeface.DEFAULT_BOLD);
+        tvVal.setFontFeatureSettings("tnum");
+        labelRow.addView(tvVal);
+        parent.addView(labelRow);
+
+        LinearLayout ctrlRow = new LinearLayout(ctx);
+        ctrlRow.setOrientation(LinearLayout.HORIZONTAL);
+        ctrlRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView btnMinus = makeHudNudgeButton(ctx, "\u2212");
+        TextView btnPlus = makeHudNudgeButton(ctx, "+");
+        SeekBar sb = new SeekBar(ctx);
+        sb.setMax(range);
+        sb.setProgressTintList(ColorStateList.valueOf(accent));
+        sb.setThumbTintList(ColorStateList.valueOf(Color.WHITE));
+
+        ctrlRow.addView(btnMinus);
+        LinearLayout.LayoutParams sbLp = new LinearLayout.LayoutParams(0, UiHelper.dp(ctx, 34), 1f);
+        sbLp.setMargins(UiHelper.dp(ctx, 6), 0, UiHelper.dp(ctx, 6), 0);
+        ctrlRow.addView(sb, sbLp);
+        ctrlRow.addView(btnPlus);
+        parent.addView(ctrlRow);
+
+        final boolean[] syncing = {false};
+        Runnable syncUi = () -> {
+            syncing[0] = true;
+            int val = Math.max(minDp, Math.min(maxDp, getter.get()));
+            sb.setProgress(val - minDp);
+            tvVal.setText(formatHudAxisValue(val, horizontal));
+            syncing[0] = false;
+        };
+        syncUi.run();
+
+        tvVal.setOnClickListener(v -> {
+            setter.accept(0);
+            syncUi.run();
+            if (onChanged != null) onChanged.run();
+        });
+        btnMinus.setOnClickListener(v -> {
+            int next = Math.max(minDp, getter.get() - 2);
+            setter.accept(next);
+            syncUi.run();
+            if (onChanged != null) onChanged.run();
+        });
+        btnPlus.setOnClickListener(v -> {
+            int next = Math.min(maxDp, getter.get() + 2);
+            setter.accept(next);
+            syncUi.run();
+            if (onChanged != null) onChanged.run();
+        });
+        sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
+                if (!fromUser || syncing[0]) return;
+                int val = minDp + progress;
+                tvVal.setText(formatHudAxisValue(val, horizontal));
+                setter.accept(val);
+                if (onChanged != null) onChanged.run();
+            }
+            @Override public void onStartTrackingTouch(SeekBar s) {}
+            @Override public void onStopTrackingTouch(SeekBar s) {
+                syncUi.run();
+            }
+        });
+        return syncUi;
+    }
+
+    private static TextView makeHudNudgeButton(Context ctx, String sym) {
+        TextView tv = new TextView(ctx);
+        tv.setText(sym);
+        tv.setTextColor(Color.WHITE);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+        tv.setTypeface(Typeface.DEFAULT_BOLD);
+        tv.setGravity(Gravity.CENTER);
+        tv.setBackgroundResource(R.drawable.bg_chip_pill);
+        int sz = UiHelper.dp(ctx, 28);
+        tv.setLayoutParams(new LinearLayout.LayoutParams(sz, sz));
+        return tv;
+    }
+
+    static String formatHudAxisValue(int dp, boolean horizontal) {
+        if (dp == 0) return "Default (0 dp)";
+        if (horizontal) {
+            return (dp > 0 ? "Right +" : "Left ") + dp + " dp";
+        }
+        return (dp > 0 ? "Down +" : "Up ") + dp + " dp";
     }
 
     static void showSleepTimerSheet(PlayerActivity act, Host host) {

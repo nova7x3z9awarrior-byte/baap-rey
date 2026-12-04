@@ -142,7 +142,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     private VaultManager vaultManager;
 
     private RelativeLayout controlsOverlay, lockOverlay;
-    private LinearLayout topArea, topHudPill, seekHudContainer, topHeaderLandscape, topHeaderPortrait, floatingActionsRow, bottomDockCard, centerTransportGroup, timeRow;
+    private LinearLayout topArea, topHudPill, seekHudContainer, topHeaderLandscape, topHeaderPortrait, topRightIconsLand, topRightIconsPort, floatingActionsRow, bottomDockCard, centerTransportGroup, timeRow;
     private LinearLayout btnStartOver, btnStartOverMain, bottomControls;
     private FrameLayout seekBarRow;
     private View nightOverlay;
@@ -168,7 +168,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     private boolean pausedByTransientFocus = false, isEnded = false;
     private boolean hasAudioFocus = false;
     private boolean leftToBackground = false, resumeAfterBackground = false, pendingPausedFrameRefresh = false;
-    private boolean exoMediaEnded = false, exoScrubbingEnabled = false;
+    private boolean exoMediaEnded = false, exoScrubbingEnabled = false, exoTextureAttached = false;
     private boolean wasInPipMode = false, pendingPipExitCheck = false, detachedToBgService = false;
     private boolean pipSessionActive = false, showControlsAfterPipExpand = false, savedExoTracksApplied = false;
     private boolean hudControlsShowing = false;
@@ -440,6 +440,8 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         topArea = findViewById(R.id.topArea);
         topHeaderLandscape = findViewById(R.id.topHeaderLandscape);
         topHeaderPortrait = findViewById(R.id.topHeaderPortrait);
+        topRightIconsLand = findViewById(R.id.topRightIconsLand);
+        topRightIconsPort = findViewById(R.id.topRightIconsPort);
         tvPlayerTitleLand = findViewById(R.id.tvPlayerTitleLand);
         tvPlayerTitlePort = findViewById(R.id.tvPlayerTitlePort);
         btnPlayerBackLand = findViewById(R.id.btnPlayerBackLand);
@@ -646,7 +648,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         applyExoPreferredLanguages();
 
         DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
-                .setBufferDurationsMs(2500, 30000, 250, 500)
+                .setBufferDurationsMs(1500, 15000, 50, 150)
                 .build();
 
         exoPlayer = new ExoPlayer.Builder(this, renderersFactory)
@@ -663,6 +665,9 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         exoPlayer.setSeekParameters(SeekParameters.CLOSEST_SYNC);
         if (exoTextureView != null) {
             exoPlayer.setVideoTextureView(exoTextureView);
+            exoTextureAttached = true;
+        } else {
+            exoTextureAttached = false;
         }
         attachExoListener();
         syncStateToEngineHolder();
@@ -993,14 +998,16 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                 exoTextureView.setVisibility(videoDisplayEnabled ? View.VISIBLE : View.INVISIBLE);
             }
             createExoEngine();
-            if (exoPlayer != null && exoTextureView != null) {
+            if (exoPlayer != null && exoTextureView != null && !exoTextureAttached) {
                 exoPlayer.setVideoTextureView(exoTextureView);
+                exoTextureAttached = true;
             }
         } else {
             if (exoPlayer != null) {
                 setExoScrubbingActive(false);
                 try { exoPlayer.stop(); exoPlayer.clearVideoTextureView(exoTextureView); } catch (Exception ignored) {}
             }
+            exoTextureAttached = false;
             audioFxHelper.release();
             if (exoTextureView != null) exoTextureView.setVisibility(View.GONE);
             if (mVideoLayout != null) {
@@ -1414,6 +1421,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             if (exoTextureView != null) {
                 exoTextureView.setVisibility(videoDisplayEnabled ? View.VISIBLE : View.INVISIBLE);
                 exoPlayer.setVideoTextureView(exoTextureView);
+                exoTextureAttached = true;
             }
             attachExoListener();
             resizeExoTextureView();
@@ -2196,36 +2204,127 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                 });
             });
         } else if (item.path != null) {
+            int fileOverride = prefs.getFileDecoderMode(item.path);
+            int userMode = fileOverride >= 0 ? fileOverride : decoderMode;
+            long rawSavedFast = prefs.getPosition(item.path);
+            long backstepFast = PrefsManager.computeResumeBackstepMs(rawSavedFast, item.duration);
+            boolean mightAskResume = prefs.getResumeBehavior() == PrefsManager.RESUME_ASK
+                    && !launchedFromResume
+                    && backstepFast >= 3000L
+                    && (item.duration <= 0L || backstepFast < item.duration - 1500L);
+            boolean canFastStartExo = !mightAskResume
+                    && !item.isAudioOnly
+                    && !prefs.hasActiveVideoFilters()
+                    && !prefs.isStereoMono()
+                    && !prefs.isSwAudioDecoder()
+                    && audioDelayMs == 0L
+                    && userMode != MediaProbeHelper.DECODER_SW
+                    && userMode != MediaProbeHelper.DECODER_HW_PLUS
+                    && shouldUseExoEngine(item.path, MediaProbeHelper.DECODER_HW)
+                    && !(userMode == MediaProbeHelper.DECODER_AUTO
+                            && item.duration > 0L
+                            && item.duration <= 15_000L
+                            && Math.max(item.width, item.height) > 0
+                            && Math.max(item.width, item.height) < 1280);
+
+            if (canFastStartExo) {
+                updateMediaSessionMetadata(item);
+                applyResolvedOrientation(item);
+                startExoMediaInternal(item.path, item.path, item, null, seq, null, null);
+                playerBgExec.execute(() -> {
+                    MediaProbeHelper.ProbeInfo probe = MediaProbeHelper.probeMedia(this, item.path);
+                    applyProbeToItem(item, probe);
+                    PreloadedSubtitles preSubs = preloadSubtitlesForPath(item.path);
+                    runOnUiThread(() -> {
+                        if (isFinishing() || isDestroyed() || seq != playbackSeq) return;
+                        currentProbe = probe;
+                        lastPreloadedSubs = preSubs;
+                        if (item.duration > 0L && item.duration != totalLen) {
+                            totalLen = item.duration;
+                            seekBar.setMax((int) Math.max(1000L, item.duration));
+                            tvRemainingTime.setText(formatEndTime(getCurrentPositionMs(), totalLen));
+                        }
+                        updateMediaSessionMetadata(item);
+                        if (exoVideoWidth <= 0 || exoVideoHeight <= 0) {
+                            applyResolvedOrientation(item);
+                        }
+                        if (probe != null && probe.isAudioOnly() && userMode == MediaProbeHelper.DECODER_AUTO) {
+                            long pos = getCurrentPositionMs();
+                            RestoreContext ctx = captureCurrentRestoreContext(pos, !isPausedByUser, MediaProbeHelper.DECODER_SW);
+                            Boolean dp = applyResolvedOrientation(item);
+                            startVlcMediaInternal(item.path, item.path, item, probe, seq, dp,
+                                    MediaProbeHelper.DECODER_SW, preSubs, ctx);
+                            return;
+                        }
+                        applyPreloadedSubtitlesIfNeeded(item.path, preSubs, seq);
+                    });
+                });
+            } else {
+                playerBgExec.execute(() -> {
+                    MediaProbeHelper.ProbeInfo probe = MediaProbeHelper.probeMedia(this, item.path);
+                    applyProbeToItem(item, probe);
+                    PreloadedSubtitles preSubs = preloadSubtitlesForPath(item.path);
+                    runOnUiThread(() -> {
+                        if (isFinishing() || isDestroyed() || seq != playbackSeq) return;
+                        currentProbe = probe;
+                        lastPreloadedSubs = preSubs;
+                        if (item.duration > 0L) {
+                            totalLen = item.duration;
+                            seekBar.setMax((int) Math.max(1000L, item.duration));
+                            tvRemainingTime.setText(formatEndTime(0, totalLen));
+                        }
+                        updateMediaSessionMetadata(item);
+                        Boolean desiredPortrait = applyResolvedOrientation(item);
+                        long itemDur = item.duration > 0L ? item.duration : (probe != null ? probe.durationMs : 0L);
+                        long rawSaved = prefs.getPosition(item.path);
+                        long backstep = PrefsManager.computeResumeBackstepMs(rawSaved, itemDur);
+                        if (prefs.getResumeBehavior() == PrefsManager.RESUME_ASK
+                                && !launchedFromResume
+                                && backstep >= 3000L
+                                && (itemDur <= 0L || backstep < itemDur - 1500L)) {
+                            promptResumeDecision(item, probe, seq, desiredPortrait, preSubs, backstep);
+                        } else {
+                            startMediaInternal(item.path, item.path, item, probe, seq, desiredPortrait, null, preSubs, null);
+                        }
+                    });
+                });
+            }
+        } else {
+            finish();
+        }
+    }
+
+    private void applyPreloadedSubtitlesIfNeeded(String keyPath, @Nullable PreloadedSubtitles preSubs, int seq) {
+        if (preSubs == null || preSubs.files == null || preSubs.files.isEmpty()) return;
+        if (usingExternalSubtitle || isFinishing() || isDestroyed() || seq != playbackSeq) return;
+        String savedSubSpec = keyPath != null ? prefs.getSavedSubTrackSpec(keyPath) : null;
+        if (savedSubSpec != null && !savedSubSpec.startsWith("EXT_PRE:")) return;
+        File chosenFile = null;
+        if (savedSubSpec != null && savedSubSpec.startsWith("EXT_PRE:")) {
+            String wantName = savedSubSpec.substring("EXT_PRE:".length());
+            for (File pf : preSubs.files) {
+                if (wantName.equals(pf.getName())) { chosenFile = pf; break; }
+            }
+        }
+        if (chosenFile != null && chosenFile != preSubs.primaryFile) {
+            final File targetPre = chosenFile;
             playerBgExec.execute(() -> {
-                MediaProbeHelper.ProbeInfo probe = MediaProbeHelper.probeMedia(this, item.path);
-                applyProbeToItem(item, probe);
-                PreloadedSubtitles preSubs = preloadSubtitlesForPath(item.path);
+                List<SubtitleCueParser.Cue> parsed = SubtitleCueParser.parse(targetPre, prefs.getSubEncoding());
                 runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed() || seq != playbackSeq) return;
-                    currentProbe = probe;
-                    lastPreloadedSubs = preSubs;
-                    if (item.duration > 0L) {
-                        totalLen = item.duration;
-                        seekBar.setMax((int) Math.max(1000L, item.duration));
-                        tvRemainingTime.setText(formatEndTime(0, totalLen));
-                    }
-                    updateMediaSessionMetadata(item);
-                    Boolean desiredPortrait = applyResolvedOrientation(item);
-                    long itemDur = item.duration > 0L ? item.duration : (probe != null ? probe.durationMs : 0L);
-                    long rawSaved = prefs.getPosition(item.path);
-                    long backstep = PrefsManager.computeResumeBackstepMs(rawSaved, itemDur);
-                    if (prefs.getResumeBehavior() == PrefsManager.RESUME_ASK
-                            && !launchedFromResume
-                            && backstep >= 3000L
-                            && (itemDur <= 0L || backstep < itemDur - 1500L)) {
-                        promptResumeDecision(item, probe, seq, desiredPortrait, preSubs, backstep);
-                    } else {
-                        startMediaInternal(item.path, item.path, item, probe, seq, desiredPortrait, null, preSubs, null);
+                    if (isFinishing() || isDestroyed() || seq != playbackSeq || usingExternalSubtitle) return;
+                    if (!parsed.isEmpty()) {
+                        activeExternalCues = parsed;
+                        externalSubtitleName = targetPre.getName();
+                        usingExternalSubtitle = true;
+                        disableEmbeddedSubtitleTrack();
                     }
                 });
             });
-        } else {
-            finish();
+        } else if (preSubs.primaryCues != null && !preSubs.primaryCues.isEmpty() && preSubs.primaryFile != null) {
+            activeExternalCues = preSubs.primaryCues;
+            externalSubtitleName = preSubs.primaryFile.getName();
+            usingExternalSubtitle = true;
+            disableEmbeddedSubtitleTrack();
         }
     }
 
@@ -2518,8 +2617,8 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             Media media = playPath.startsWith("content://")
                     ? new Media(mLibVLC, Uri.parse(playPath))
                     : new Media(mLibVLC, playPath);
-            media.addOption(":file-caching=500");
-            media.addOption(":network-caching=800");
+            media.addOption(":file-caching=250");
+            media.addOption(":network-caching=600");
             media.addOption(":input-fast-seek");
             if (prefs.isPitchPreserveSpeed() && Math.abs(currentSpeed - 1.0f) >= 0.01f) media.addOption(":audio-time-stretch");
             else media.addOption(":no-audio-time-stretch");
@@ -2606,8 +2705,8 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                 long waited = SystemClock.elapsedRealtime() - startedWaitingAt;
                 boolean orientationMatches = desiredPortrait == null
                         || (desiredPortrait ? lh >= lw : lw >= lh)
-                        || waited >= 260L;
-                if ((attached && surfacesCreated && lw > 0 && lh > 0 && orientationMatches) || waited >= 450L) {
+                        || waited >= 120L;
+                if ((attached && surfacesCreated && lw > 0 && lh > 0 && orientationMatches) || waited >= 220L) {
                     started[0] = true;
                     if (pendingPlayStartRun == this) pendingPlayStartRun = null;
                     if (!attached && mVideoLayout != null) mMediaPlayer.attachViews(mVideoLayout, null, true, false);
@@ -3381,6 +3480,36 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             btnUnlock.setScaleX(s);
             btnUnlock.setScaleY(s);
         }
+
+        if (prefs != null) {
+            int topX = prefs.getHudTopToolsOffsetX();
+            int topY = prefs.getHudTopToolsOffsetY();
+            if (topRightIconsLand != null) {
+                topRightIconsLand.setTranslationX(UiHelper.dp(this, topX));
+                topRightIconsLand.setTranslationY(UiHelper.dp(this, topY));
+            }
+            if (topRightIconsPort != null) {
+                topRightIconsPort.setTranslationX(UiHelper.dp(this, topX));
+                topRightIconsPort.setTranslationY(UiHelper.dp(this, -2 + topY));
+            }
+
+            int floatX = prefs.getHudFloatToolsOffsetX();
+            int floatY = prefs.getHudFloatToolsOffsetY();
+            if (floatingActionsRow != null) {
+                floatingActionsRow.setTranslationX(UiHelper.dp(this, floatX));
+                floatingActionsRow.setTranslationY(UiHelper.dp(this, floatY));
+            }
+
+            int seekY = prefs.getHudSeekGroupOffsetY();
+            float seekTransY = UiHelper.dp(this, 2 + seekY);
+            if (seekBarRow != null) seekBarRow.setTranslationY(seekTransY);
+            if (timeRow != null) timeRow.setTranslationY(seekTransY);
+
+            int dockY = prefs.getHudBottomDockOffsetY();
+            if (bottomDockCard != null) bottomDockCard.setTranslationY(UiHelper.dp(this, dockY));
+        }
+
+        updateStartOverPosition(false);
         updateSubtitleHudClearance(false);
     }
 
@@ -4535,6 +4664,17 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
 
     @Override public void onControlsLayoutChanged() { applyControlCustomizations(); }
 
+    @Override public void onControlsPreviewStarted() {
+        if (isFinishing() || isDestroyed() || controlsOverlay == null) return;
+        handler.removeCallbacks(hideRun);
+        hudControlsShowing = true;
+        controlsOverlay.animate().cancel();
+        controlsOverlay.setAlpha(1f);
+        controlsOverlay.setVisibility(View.VISIBLE);
+        applyControlCustomizations();
+        updateSubtitleHudClearanceForState(true, false);
+    }
+
     @Override public void onVideoFilterChanged() {
         rebuildActiveEngineAndResume("Picture Filters Updated");
     }
@@ -5031,6 +5171,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             if (exoTextureView != null) {
                 try { exoPlayer.clearVideoTextureView(exoTextureView); } catch (Exception ignored) {}
             }
+            exoTextureAttached = false;
         } else if (mMediaPlayer != null) {
             try {
                 if (mMediaPlayer.getVLCVout().areViewsAttached()) mMediaPlayer.detachViews();
@@ -5088,8 +5229,9 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             subtitleOverlay.setDisplayScaleContext(false, sw, sh);
         }
         if (isMuted) applyMuteState();
-        if (activeEngine == ENGINE_EXO && exoPlayer != null && exoTextureView != null) {
+        if (activeEngine == ENGINE_EXO && exoPlayer != null && exoTextureView != null && !exoTextureAttached) {
             exoPlayer.setVideoTextureView(exoTextureView);
+            exoTextureAttached = true;
         }
         if (!leftToBackground && resumeAfterBackground && hasStartedPlayback) {
             resumeAfterBackground = false;

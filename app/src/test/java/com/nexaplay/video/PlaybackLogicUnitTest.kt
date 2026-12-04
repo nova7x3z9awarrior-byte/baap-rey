@@ -423,6 +423,49 @@ class PlaybackLogicUnitTest {
         ).first { it.exists() }.readText()
         assertTrue(playerJava.contains("dismissAllActiveDialogs();"))
         assertTrue(playerJava.contains("hudControlsShowing"))
+        assertTrue(playerJava.contains("exoTextureAttached"))
+        assertTrue(playerJava.contains("canFastStartExo"))
+        assertTrue(playerJava.contains("applyPreloadedSubtitlesIfNeeded"))
         assertFalse(playerJava.contains("postDelayed(pipDismissCleanupRun"))
+    }
+
+    @Test
+    fun hudControlPositionsAndResumeIcon_verifyConfigurationAndAssets() {
+        val prefsJava = listOf(
+            File("src/main/java/com/nexaplay/video/PrefsManager.java"),
+            File("app/src/main/java/com/nexaplay/video/PrefsManager.java")
+        ).first { it.exists() }.readText()
+        assertTrue(prefsJava.contains("getHudTopToolsOffsetX()"))
+        assertTrue(prefsJava.contains("getHudTopToolsOffsetY()"))
+        assertTrue(prefsJava.contains("getHudFloatToolsOffsetX()"))
+        assertTrue(prefsJava.contains("getHudFloatToolsOffsetY()"))
+        assertTrue(prefsJava.contains("getHudSeekGroupOffsetY()"))
+        assertTrue(prefsJava.contains("getHudBottomDockOffsetY()"))
+        assertTrue(prefsJava.contains("resetHudControlPositions()"))
+
+        val mainXml = listOf(
+            File("src/main/res/layout/activity_main.xml"),
+            File("app/src/main/res/layout/activity_main.xml")
+        ).first { it.exists() }.readText()
+        assertTrue(mainXml.contains("android:id=\"@+id/ivResumePlay\""))
+        assertTrue(mainXml.contains("android:layout_width=\"29dp\""))
+        assertTrue(mainXml.contains("android:layout_height=\"29dp\""))
+
+        val playerXml = listOf(
+            File("src/main/res/layout/activity_player.xml"),
+            File("app/src/main/res/layout/activity_player.xml")
+        ).first { it.exists() }.readText()
+        assertTrue(playerXml.contains("android:id=\"@+id/topRightIconsLand\""))
+        assertTrue(playerXml.contains("android:id=\"@+id/topRightIconsPort\""))
+
+        val settingsJava = listOf(
+            File("src/main/java/com/nexaplay/video/SettingsActivity.java"),
+            File("app/src/main/java/com/nexaplay/video/SettingsActivity.java")
+        ).first { it.exists() }.readText()
+        assertTrue(settingsJava.contains("Player Controls Position"))
+        assertTrue(settingsJava.contains("Top Icons (Screenshot, Mute, Rotate)"))
+        assertTrue(settingsJava.contains("Floating Tool Bar (6 Icons)"))
+        assertTrue(settingsJava.contains("Progress Bar & Timestamps"))
+        assertTrue(settingsJava.contains("Bottom Control Panel (Play, Next, Seek)"))
     }
 }
