@@ -354,6 +354,13 @@ public class MainActivity extends AppCompatActivity {
             if (navMode != 0) {
                 navMode = 0;
                 renderLocal();
+            } else if (category > 0 || openFolder != null || searchView.getVisibility() == View.VISIBLE || searchHasText) {
+                selectedFolderNames.clear();
+                selectedPaths.clear();
+                closeSearch();
+                openFolder = null;
+                category = 0;
+                renderLocal();
             }
         });
         findViewById(R.id.navSettingsTab).setOnClickListener(v -> {

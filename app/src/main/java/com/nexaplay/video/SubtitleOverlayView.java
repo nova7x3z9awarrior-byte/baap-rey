@@ -300,8 +300,8 @@ public class SubtitleOverlayView extends AppCompatTextView {
                 : defaultBottomY;
 
         if (!inPipMode && hudVisible && hudSeekBarTopPx > 0) {
-            // Auto-lift clearly above progress bar / floating action bar top
-            int gapPx = Math.max(80, dp(16f));
+            // Auto-lift 3px (or user configured gap) above floating actions bar / progress bar top
+            int gapPx = dp(prefs != null ? prefs.getSubHudLiftGap() : 3);
             float clearedBottomY = hudSeekBarTopPx - gapPx - h;
             if (targetY > clearedBottomY) {
                 targetY = clearedBottomY;

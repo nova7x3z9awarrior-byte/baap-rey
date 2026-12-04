@@ -370,7 +370,7 @@ class PlaybackLogicUnitTest {
         assertTrue(startOverIdx > controlsIdx)
         assertTrue(playerXml.contains("android:translationY=\"-2dp\""))
         assertTrue(playerXml.contains("android:translationY=\"2dp\""))
-        assertTrue(playerXml.contains("android:layout_marginBottom=\"13dp\""))
+        assertTrue(playerXml.contains("android:layout_marginBottom=\"11dp\""))
     }
 
     @Test

@@ -216,6 +216,8 @@ public class PrefsManager {
     public void setSubBold(boolean v) { p.edit().putBoolean("sub_bold", v).apply(); }
     public int getSubBottomMargin() { return p.getInt("sub_margin", 36); }
     public void setSubBottomMargin(int m) { p.edit().putInt("sub_margin", Math.max(0, Math.min(180, m))).apply(); }
+    public int getSubHudLiftGap() { return p.getInt("sub_hud_lift_gap", 3); }
+    public void setSubHudLiftGap(int g) { p.edit().putInt("sub_hud_lift_gap", Math.max(0, Math.min(30, g))).apply(); }
     public float getSubPosXNorm() { return p.getFloat("sub_pos_x_norm", 0.5f); }
     public float getSubPosYNorm() { return p.getFloat("sub_pos_y_norm", -1f); }
     public void setSubPosNorm(float xNorm, float yNorm) {

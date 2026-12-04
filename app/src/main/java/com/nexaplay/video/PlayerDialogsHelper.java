@@ -862,6 +862,14 @@ final class PlayerDialogsHelper {
                     host.onSubtitlePreviewChanged();
                 });
 
+        // HUD Lift Gap
+        addChoiceRow(act, body, "HUD Lift Gap (Above Tools)", new String[]{"0px", "3px (Default)", "8px", "16px"},
+                new int[]{0, 3, 8, 16}, prefs.getSubHudLiftGap(), accent, val -> {
+                    prefs.setSubHudLiftGap(val);
+                    dirty[0] = true;
+                    host.onSubtitlePreviewChanged();
+                });
+
         CheckBox cbBold = makeCheck(act, "Bold Text", prefs.isSubBold(), accent, chk -> {
             prefs.setSubBold(chk);
             dirty[0] = true;
