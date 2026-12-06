@@ -18,6 +18,64 @@ public final class MediaProbeHelper {
     public static final int DECODER_HW_PLUS = 2;
     public static final int DECODER_SW = 3;
 
+    public static final int SLOT_EXO_HW = 0;
+    public static final int SLOT_VLC_HW_PLUS = 1;
+    public static final int SLOT_VLC_SW = 2;
+    public static final int SLOT_VLC_HW = 3;
+
+    public static int slotForDecoder(int decoderMode, boolean usingExo) {
+        if (usingExo) return SLOT_EXO_HW;
+        if (decoderMode == DECODER_HW_PLUS) return SLOT_VLC_HW_PLUS;
+        if (decoderMode == DECODER_SW) return SLOT_VLC_SW;
+        return SLOT_VLC_HW;
+    }
+
+    public static int decoderForSlot(int slot) {
+        switch (slot) {
+            case SLOT_VLC_HW_PLUS: return DECODER_HW_PLUS;
+            case SLOT_VLC_SW: return DECODER_SW;
+            case SLOT_EXO_HW:
+            case SLOT_VLC_HW:
+            default: return DECODER_HW;
+        }
+    }
+
+    public static int nextFallbackSlot(int currentSlot, int triedMask) {
+        int maskWithCurrent = triedMask | (1 << currentSlot);
+        int[] order;
+        switch (currentSlot) {
+            case SLOT_EXO_HW:
+                order = new int[]{SLOT_VLC_SW, SLOT_VLC_HW_PLUS, SLOT_VLC_HW};
+                break;
+            case SLOT_VLC_HW_PLUS:
+                order = new int[]{SLOT_VLC_SW, SLOT_EXO_HW, SLOT_VLC_HW};
+                break;
+            case SLOT_VLC_HW:
+                order = new int[]{SLOT_EXO_HW, SLOT_VLC_SW, SLOT_VLC_HW_PLUS};
+                break;
+            case SLOT_VLC_SW:
+            default:
+                order = new int[]{SLOT_EXO_HW, SLOT_VLC_HW_PLUS, SLOT_VLC_HW};
+                break;
+        }
+        for (int candidate : order) {
+            if ((maskWithCurrent & (1 << candidate)) == 0) {
+                return candidate;
+            }
+        }
+        return -1;
+    }
+
+    public static String slotLabel(int slot) {
+        switch (slot) {
+            case SLOT_EXO_HW: return "Hardware Decoder";
+            case SLOT_VLC_HW_PLUS: return "HW+ Decoder";
+            case SLOT_VLC_SW: return "Software Decoder";
+            case SLOT_VLC_HW: return "VLC HW Decoder";
+            default: return "Auto Decoder";
+        }
+    }
+
     public static final class ProbeInfo {
         public int width;
         public int height;

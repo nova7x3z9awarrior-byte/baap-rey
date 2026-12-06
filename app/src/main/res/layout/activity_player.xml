@@ -507,7 +507,9 @@
                 android:layout_gravity="end"
                 android:layout_marginBottom="11dp"
                 android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:orientation="horizontal"
+                android:translationY="16dp"
+                android:translationZ="2dp">
 
                 <ImageView
                     android:id="@+id/btnFloatAudio"
@@ -592,7 +594,7 @@
                 android:id="@+id/seekBarRow"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:translationY="2dp">
+                android:translationY="4dp">
 
                 <SeekBar
                     android:id="@+id/seekBar"
@@ -618,7 +620,7 @@
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:paddingHorizontal="2dp"
-                android:translationY="2dp">
+                android:translationY="4dp">
 
                 <TextView
                     android:id="@+id/tvCurrentTime"
@@ -674,7 +676,8 @@
                     android:background="@drawable/bg_player_dock"
                     android:elevation="8dp"
                     android:gravity="center_vertical"
-                    android:orientation="horizontal">
+                    android:orientation="horizontal"
+                    android:translationY="-4dp">
 
                     <ImageView
                         android:id="@+id/btnLockScreen"

@@ -463,7 +463,7 @@ public class MainActivity extends AppCompatActivity {
                     }
                 }
             }).authenticate(new BiometricPrompt.PromptInfo.Builder()
-                    .setTitle("Unlock Nexa Player")
+                    .setTitle("Unlock Arch Player")
                     .setSubtitle("Verify to access your media library")
                     .setNegativeButtonText("Exit")
                     .build());
@@ -1211,7 +1211,7 @@ public class MainActivity extends AppCompatActivity {
     private void applyTwoToneBrandTitle() {
         String full = getString(R.string.app_name);
         int split = full.indexOf(' ');
-        if (split < 0 && full.regionMatches(true, 0, "Nexa", 0, 4)) split = 4;
+        if (split < 0 && full.regionMatches(true, 0, "Arch", 0, 4)) split = 4;
         if (split > 0 && split < full.length() - 1) {
             android.text.SpannableString ss = new android.text.SpannableString(full);
             ss.setSpan(new android.text.style.ForegroundColorSpan(0xFFFFFFFF), 0, split, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
@@ -1289,6 +1289,7 @@ public class MainActivity extends AppCompatActivity {
             loadSortForCurrentScope();
             btnBackMain.setVisibility(View.VISIBLE);
             ivBrandLogo.setVisibility(View.GONE);
+            tvTopTitle.setVisibility(View.VISIBLE);
             styleTopTitle(false);
             tvTopTitle.setText(openFolder.name);
             tvTopTitle.setTextColor(0xFFECEEF2);
@@ -1301,13 +1302,13 @@ public class MainActivity extends AppCompatActivity {
         if (category > 1) {
             btnBackMain.setVisibility(View.VISIBLE);
             ivBrandLogo.setVisibility(View.GONE);
+            tvTopTitle.setVisibility(View.VISIBLE);
             styleTopTitle(false);
             tvTopTitle.setTextColor(0xFFECEEF2);
         } else {
             btnBackMain.setVisibility(View.GONE);
-            ivBrandLogo.setVisibility(View.GONE);
-            styleTopTitle(true);
-            applyTwoToneBrandTitle();
+            ivBrandLogo.setVisibility(View.VISIBLE);
+            tvTopTitle.setVisibility(View.GONE);
         }
 
         if (category == 0 && !filterSpec.isActive()) {
@@ -1411,6 +1412,7 @@ public class MainActivity extends AppCompatActivity {
         fabResumePill.setVisibility(View.GONE);
         btnBackMain.setVisibility(View.GONE);
         ivBrandLogo.setVisibility(View.GONE);
+        tvTopTitle.setVisibility(View.VISIBLE);
         findViewById(R.id.btnSearch).setVisibility(View.GONE);
         findViewById(R.id.btnTopMore).setVisibility(View.GONE);
         styleTopTitle(false);

@@ -21,6 +21,7 @@ import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.Icon;
+import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.media.MediaMetadata;
 import android.media.session.MediaSession;
@@ -169,6 +170,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     private boolean hasAudioFocus = false;
     private boolean leftToBackground = false, resumeAfterBackground = false, pendingPausedFrameRefresh = false;
     private boolean exoMediaEnded = false, exoScrubbingEnabled = false, exoTextureAttached = false;
+    private boolean exoBufferingWatchdogExtended = false;
     private boolean wasInPipMode = false, pendingPipExitCheck = false, detachedToBgService = false;
     private boolean pipSessionActive = false, showControlsAfterPipExpand = false, savedExoTracksApplied = false;
     private boolean hudControlsShowing = false;
@@ -184,7 +186,8 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     private long lastSwitchAtMs = 0, dblTapAccumMs = 0, dblTapExpireAt = 0;
     private long lastDragSeekDispatchMs = 0L;
     private int dblTapDir = 0, playbackSeq = 0, subSpeedPercent = 100;
-    private int decoderMode = 0, activeDecoder = 0, repeatMode = 0, ratioMode = 0, volumeBoost = 100, eqPresetIndex = 0, videoRotationDeg = 0;
+    private int decoderMode = 0, activeDecoder = 0, activeEngineSlot = MediaProbeHelper.SLOT_EXO_HW, triedDecoderSlotsMask = 0;
+    private int repeatMode = 0, ratioMode = 0, volumeBoost = 100, eqPresetIndex = 0, videoRotationDeg = 0;
     private float zoomScale = 1.0f, currentSpeed = 1.0f;
     private File tempVaultFile = null, tempSubFile = null, tempAudioFile = null, tempIntentVideoFile = null;
     private VideoItem activeVaultItem = null;
@@ -250,6 +253,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     }
 
     private AudioManager.OnAudioFocusChangeListener focusListener;
+    @Nullable private AudioFocusRequest audioFocusRequestObj;
     private MediaSession mediaSession;
     private boolean noisyReceiverRegistered = false;
     private boolean pipReceiverRegistered = false;
@@ -678,11 +682,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                 .setLoadControl(loadControl)
                 .build();
 
-        AudioAttributes audioAttrs = new AudioAttributes.Builder()
-                .setUsage(C.USAGE_MEDIA)
-                .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
-                .build();
-        exoPlayer.setAudioAttributes(audioAttrs, prefs.isAudioFocus());
+        exoPlayer.setAudioAttributes(buildExoAudioAttributes(), prefs.isAudioFocus());
         exoPlayer.setHandleAudioBecomingNoisy(prefs.isPauseOnNoisy());
         exoPlayer.setSeekParameters(SeekParameters.CLOSEST_SYNC);
         if (exoTextureView != null) {
@@ -772,6 +772,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             @Override public void onRenderedFirstFrame() {
                 if (activeEngine != ENGINE_EXO || isFinishing() || isDestroyed()) return;
                 voutReceived = true;
+                handler.removeCallbacks(hwFallbackWatchdogRun);
                 if (pendingPausedFrameRefresh) {
                     pendingPausedFrameRefresh = false;
                     exoPlayer.pause();
@@ -796,6 +797,22 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             @Override public void onTracksChanged(@NonNull Tracks tracks) {
                 if (activeEngine != ENGINE_EXO || isFinishing() || isDestroyed()) return;
                 applySavedOrPreferredExoTracks(tracks);
+                if (!isCurrentMediaAudioOnly()) {
+                    boolean hasVideoGroup = false;
+                    boolean hasSupportedVideoTrack = false;
+                    for (Tracks.Group grp : tracks.getGroups()) {
+                        if (grp.getType() == C.TRACK_TYPE_VIDEO) {
+                            hasVideoGroup = true;
+                            if (grp.isSupported()) {
+                                hasSupportedVideoTrack = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (hasVideoGroup && !hasSupportedVideoTrack) {
+                        triggerNextDecoderFallback("exo_unsupported_video");
+                    }
+                }
             }
 
             @Override public void onAudioSessionIdChanged(int audioSessionId) {
@@ -805,20 +822,9 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
 
             @Override public void onPlayerError(@NonNull PlaybackException error) {
                 if (activeEngine != ENGINE_EXO || isFinishing() || isDestroyed()) return;
-                if (!fallbackAttempted) {
-                    fallbackAttempted = true;
-                    VideoItem cur = getCurrentItem();
-                    if (cur != null && activePlayPath != null) {
-                        long pos = getCurrentPositionMs();
-                        RestoreContext ctx = captureCurrentRestoreContext(pos, !isPausedByUser, MediaProbeHelper.DECODER_SW);
-                        switchToEngine(ENGINE_VLC);
-                        Boolean dp = applyResolvedOrientation(cur);
-                        startVlcMediaInternal(activePlayPath, cur.path, cur, currentProbe, playbackSeq, dp,
-                                MediaProbeHelper.DECODER_SW, lastPreloadedSubs, ctx);
-                        return;
-                    }
+                if (!triggerNextDecoderFallback("exo_error")) {
+                    Toast.makeText(PlayerActivity.this, "Playback error — format not supported", Toast.LENGTH_SHORT).show();
                 }
-                Toast.makeText(PlayerActivity.this, "Playback error — try switching decoder", Toast.LENGTH_SHORT).show();
             }
         };
         exoPlayer.addListener(exoPlayerListener);
@@ -1177,7 +1183,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
 
     private void setupMediaSession() {
         try {
-            mediaSession = new MediaSession(this, "NexaPlayerSession");
+            mediaSession = new MediaSession(this, "ArchPlayerSession");
             mediaSession.setCallback(new MediaSession.Callback() {
                 @Override public void onPlay() { resumePlayback(); }
                 @Override public void onPause() { pausePlayback(); }
@@ -1211,7 +1217,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         try {
             MediaMetadata md = new MediaMetadata.Builder()
                     .putString(MediaMetadata.METADATA_KEY_TITLE, item.title != null ? item.title : "Media")
-                    .putString(MediaMetadata.METADATA_KEY_ARTIST, item.folderName != null ? item.folderName : "Nexa Player")
+                    .putString(MediaMetadata.METADATA_KEY_ARTIST, item.folderName != null ? item.folderName : "Arch Player")
                     .putLong(MediaMetadata.METADATA_KEY_DURATION, Math.max(totalLen, item.duration))
                     .build();
             mediaSession.setMetadata(md);
@@ -1356,6 +1362,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         h.vlcCurrentMedia = mCurrentMedia;
         if (mediaSession != null) h.mediaSession = mediaSession;
         h.focusListener = focusListener;
+        h.audioFocusRequestObj = audioFocusRequestObj;
         h.hasAudioFocus = hasAudioFocus;
         h.hasActiveSession = hasActivePlayer();
         h.isPausedByUser = isPausedByUser;
@@ -1407,6 +1414,9 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         mCurrentMedia = h.vlcCurrentMedia;
         mediaSession = h.mediaSession;
         focusListener = h.focusListener;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && h.audioFocusRequestObj instanceof AudioFocusRequest) {
+            audioFocusRequestObj = (AudioFocusRequest) h.audioFocusRequestObj;
+        }
         hasAudioFocus = h.hasAudioFocus;
         isPausedByUser = h.isPausedByUser;
         isMuted = h.isMuted;
@@ -1414,6 +1424,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         volumeBoost = h.volumeBoost;
         eqPresetIndex = h.eqPresetIndex;
         activeDecoder = h.activeDecoder;
+        activeEngineSlot = MediaProbeHelper.slotForDecoder(activeDecoder, activeEngine == ENGINE_EXO);
         repeatMode = h.repeatMode;
         ratioMode = h.ratioMode;
         videoRotationDeg = h.videoRotationDeg;
@@ -1496,10 +1507,113 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             }
             scheduleVlcSubtitleTickIfNeeded();
         }
+        syncAudioFocusPolicy(isPlaybackRunning());
         syncMuteUiOnly();
         updateBgPlayTint();
         updatePipParams();
         return true;
+    }
+
+    // --- AUDIO FOCUS POLICY ---
+
+    private AudioAttributes buildExoAudioAttributes() {
+        return new AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                .build();
+    }
+
+    private void ensureAudioFocusListener() {
+        if (focusListener != null) return;
+        focusListener = focusChange -> {
+            if (isFinishing() || isDestroyed()) return;
+            if (activeEngine != ENGINE_VLC) return;
+            if (prefs != null && !prefs.isAudioFocus()) return;
+            if (focusChange == AudioManager.AUDIOFOCUS_LOSS) {
+                pausedByTransientFocus = false;
+                hasAudioFocus = false;
+                if (isPlaybackRunning() || !isPausedByUser) {
+                    pausePlayback();
+                }
+            } else if (focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
+                    || focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
+                if (isPlaybackRunning()) {
+                    pausedByTransientFocus = true;
+                    pausePlayback();
+                }
+            } else if (focusChange == AudioManager.AUDIOFOCUS_GAIN) {
+                hasAudioFocus = true;
+                if (pausedByTransientFocus && isPausedByUser) {
+                    pausedByTransientFocus = false;
+                    resumePlayback();
+                }
+            }
+        };
+    }
+
+    private void requestVlcAudioFocusIfEnabled() {
+        boolean wantFocus = prefs == null || prefs.isAudioFocus();
+        if (!wantFocus) {
+            abandonManualAudioFocus();
+            return;
+        }
+        AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        if (am == null) return;
+        ensureAudioFocusListener();
+        int res;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            if (audioFocusRequestObj == null) {
+                android.media.AudioAttributes sysAttrs = new android.media.AudioAttributes.Builder()
+                        .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MOVIE)
+                        .build();
+                audioFocusRequestObj = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                        .setAudioAttributes(sysAttrs)
+                        .setAcceptsDelayedFocusGain(false)
+                        .setWillPauseWhenDucked(false)
+                        .setOnAudioFocusChangeListener(focusListener, handler)
+                        .build();
+            }
+            res = am.requestAudioFocus(audioFocusRequestObj);
+        } else {
+            res = am.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
+        }
+        hasAudioFocus = (res == AudioManager.AUDIOFOCUS_REQUEST_GRANTED);
+        NexaPlaybackEngineHolder.get().focusListener = focusListener;
+        NexaPlaybackEngineHolder.get().audioFocusRequestObj = audioFocusRequestObj;
+        NexaPlaybackEngineHolder.get().hasAudioFocus = hasAudioFocus;
+    }
+
+    private void abandonManualAudioFocus() {
+        AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        if (am != null) {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && audioFocusRequestObj != null) {
+                    am.abandonAudioFocusRequest(audioFocusRequestObj);
+                } else if (focusListener != null) {
+                    am.abandonAudioFocus(focusListener);
+                }
+            } catch (Exception ignored) {}
+        }
+        hasAudioFocus = false;
+        NexaPlaybackEngineHolder.get().hasAudioFocus = false;
+    }
+
+    private void syncAudioFocusPolicy(boolean currentlyStartingOrPlaying) {
+        boolean wantFocus = prefs == null || prefs.isAudioFocus();
+        if (activeEngine == ENGINE_EXO) {
+            // ExoPlayer manages internal audio focus via AudioAttributes; keep manual focus abandoned to avoid conflict.
+            abandonManualAudioFocus();
+            if (exoPlayer != null) {
+                exoPlayer.setAudioAttributes(buildExoAudioAttributes(), wantFocus);
+            }
+        } else {
+            if (wantFocus && currentlyStartingOrPlaying) {
+                requestVlcAudioFocusIfEnabled();
+            } else if (!wantFocus) {
+                abandonManualAudioFocus();
+            }
+        }
     }
 
     // --- PLAY / PAUSE / RESUME ---
@@ -1523,6 +1637,9 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             }
         } else if (mMediaPlayer != null) {
             try { if (mMediaPlayer.isPlaying()) mMediaPlayer.pause(); } catch (Exception ignored) {}
+            if (!pausedByTransientFocus) {
+                abandonManualAudioFocus();
+            }
         }
         if (NexaPlaybackEngineHolder.get().bgServiceActive) {
             NexaPlaybackService.updateIfRunning(this);
@@ -1535,6 +1652,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             isEnded = false;
             exoMediaEnded = false;
             if (activeEngine == ENGINE_EXO && exoPlayer != null) {
+                syncAudioFocusPolicy(true);
                 exoPlayer.seekTo(0);
                 exoPlayer.play();
                 isPausedByUser = false;
@@ -1551,6 +1669,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         pausedByTransientFocus = false;
         pendingPausedFrameRefresh = false;
         handler.removeCallbacks(pendingPausedFramePauseRun);
+        syncAudioFocusPolicy(true);
         if (activeEngine == ENGINE_EXO) {
             if (exoPlayer != null) {
                 syncExoAudioEffects();
@@ -2146,6 +2265,9 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         pausedByTransientFocus = false;
         voutReceived = false;
         fallbackAttempted = false;
+        exoBufferingWatchdogExtended = false;
+        activeEngineSlot = MediaProbeHelper.SLOT_EXO_HW;
+        triedDecoderSlotsMask = 0;
         autoLangApplied = false;
         currentProbe = null;
         lastPreloadedSubs = null;
@@ -2423,6 +2545,51 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                 activeExternalCues, externalSubtitleName, usingExternalSubtitle, lastPreloadedSubs);
     }
 
+    private boolean isCurrentMediaAudioOnly() {
+        VideoItem cur = getCurrentItem();
+        if (cur != null && cur.isAudioOnly) return true;
+        return currentProbe != null && currentProbe.isAudioOnly();
+    }
+
+    private void startDecoderSlot(int slot, VideoItem cur, String playPath, @Nullable RestoreContext ctx) {
+        Boolean dp = applyResolvedOrientation(cur);
+        if (slot == MediaProbeHelper.SLOT_EXO_HW) {
+            activeDecoder = MediaProbeHelper.DECODER_HW;
+            startExoMediaInternal(playPath, cur.path, cur, currentProbe, ++playbackSeq, lastPreloadedSubs, ctx);
+        } else {
+            int vlcDec = MediaProbeHelper.decoderForSlot(slot);
+            activeDecoder = vlcDec;
+            startVlcMediaInternal(playPath, cur.path, cur, currentProbe, ++playbackSeq, dp, vlcDec, lastPreloadedSubs, ctx);
+        }
+    }
+
+    private boolean triggerNextDecoderFallback(String reason) {
+        if (isFinishing() || isDestroyed()) return false;
+        VideoItem cur = getCurrentItem();
+        if (cur == null) return false;
+        String playPath = (cur.isVaultItem && tempVaultFile != null && tempVaultFile.exists())
+                ? tempVaultFile.getAbsolutePath() : cur.path;
+        if (playPath == null || playPath.isEmpty()) return false;
+
+        int nextSlot = MediaProbeHelper.nextFallbackSlot(activeEngineSlot, triedDecoderSlotsMask);
+        if (nextSlot < 0) {
+            fallbackAttempted = true;
+            return false;
+        }
+        triedDecoderSlotsMask |= (1 << activeEngineSlot);
+        fallbackAttempted = true;
+
+        long pos = getCurrentPositionMs();
+        if (pos <= 0L && !pendingResumeApplied && pendingResumeMs > 0L) {
+            pos = pendingResumeMs;
+        }
+        boolean wantPlay = !isPausedByUser && !isEnded;
+        RestoreContext ctx = captureCurrentRestoreContext(pos, wantPlay, MediaProbeHelper.decoderForSlot(nextSlot));
+        startDecoderSlot(nextSlot, cur, playPath, ctx);
+        showHud("Switched to " + MediaProbeHelper.slotLabel(nextSlot));
+        return true;
+    }
+
     private void startMediaInternal(
             String playPath,
             String keyPath,
@@ -2460,6 +2627,10 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             @Nullable RestoreContext restoreCtx) {
         switchToEngine(ENGINE_EXO);
         if (exoPlayer == null) return;
+        activeDecoder = MediaProbeHelper.DECODER_HW;
+        activeEngineSlot = MediaProbeHelper.SLOT_EXO_HW;
+        triedDecoderSlotsMask |= (1 << MediaProbeHelper.SLOT_EXO_HW);
+        exoBufferingWatchdogExtended = false;
 
         handler.removeCallbacks(pendingPausedFramePauseRun);
         handler.removeCallbacks(seekFlushRun);
@@ -2570,11 +2741,17 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
 
         exoPlayer.setMediaItem(mediaItem, initStartPos);
         exoPlayer.prepare();
+        syncAudioFocusPolicy(!isPausedByUser);
         syncExoAudioEffects();
         exoPlayer.setPlayWhenReady(!isPausedByUser || pendingPausedFrameRefresh);
         if (btnPlayPause != null) btnPlayPause.setImageResource(isPausedByUser ? R.drawable.ic_play : R.drawable.ic_pause);
         updateMediaSessionState(isPausedByUser ? PlaybackState.STATE_PAUSED : PlaybackState.STATE_PLAYING);
         syncStateToEngineHolder();
+
+        if (!isPausedByUser && !pendingPausedFrameRefresh && !isCurrentMediaAudioOnly()) {
+            handler.removeCallbacks(hwFallbackWatchdogRun);
+            handler.postDelayed(hwFallbackWatchdogRun, 2200L);
+        }
 
         if (restoreCtx == null) {
             if (!isModalOpen) hideControlsImmediately();
@@ -2593,7 +2770,16 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             @Nullable PreloadedSubtitles preSubs,
             @Nullable RestoreContext restoreCtx) {
         switchToEngine(ENGINE_VLC);
-        if (mLibVLC == null || mMediaPlayer == null) return;
+        if (forcedDecoderOverride != null) activeDecoder = forcedDecoderOverride;
+        int vlcSlot = MediaProbeHelper.slotForDecoder(activeDecoder, false);
+        activeEngineSlot = vlcSlot;
+        triedDecoderSlotsMask |= (1 << vlcSlot);
+        if (mLibVLC == null || mMediaPlayer == null) {
+            if (!triggerNextDecoderFallback("vlc_init_failed")) {
+                Toast.makeText(this, "Cannot open media", Toast.LENGTH_SHORT).show();
+            }
+            return;
+        }
         try {
             handler.removeCallbacks(pendingPausedFramePauseRun);
             handler.removeCallbacks(seekFlushRun);
@@ -2738,7 +2924,9 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                 showStartOverPillIfNeeded();
             }
         } catch (Exception e) {
-            Toast.makeText(this, "Cannot open media", Toast.LENGTH_SHORT).show();
+            if (!triggerNextDecoderFallback("vlc_open_error")) {
+                Toast.makeText(this, "Cannot open media", Toast.LENGTH_SHORT).show();
+            }
         }
     }
 
@@ -2762,10 +2950,13 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                     if (!attached && mVideoLayout != null) mMediaPlayer.attachViews(mVideoLayout, null, true, false);
                     if (lw > 0 && lh > 0) mMediaPlayer.getVLCVout().setWindowSize(lw, lh);
                     mMediaPlayer.updateVideoSurfaces();
+                    if (!pendingPausedFrameRefresh && !isPausedByUser) {
+                        syncAudioFocusPolicy(true);
+                    }
                     mMediaPlayer.play();
-                    if (activeDecoder != MediaProbeHelper.DECODER_SW && !fallbackAttempted && prefs.isAutoHwToSwFallback()) {
+                    if (!isPausedByUser && !pendingPausedFrameRefresh && !isCurrentMediaAudioOnly()) {
                         handler.removeCallbacks(hwFallbackWatchdogRun);
-                        handler.postDelayed(hwFallbackWatchdogRun, 1350L);
+                        handler.postDelayed(hwFallbackWatchdogRun, 1600L);
                     }
                 } else {
                     handler.postDelayed(this, 16L);
@@ -2777,18 +2968,36 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     }
 
     private void checkHwFallbackWatchdog() {
-        if (isFinishing() || isDestroyed() || mMediaPlayer == null || activeEngine != ENGINE_VLC) return;
-        if (voutReceived || fallbackAttempted || activeDecoder == MediaProbeHelper.DECODER_SW) return;
-        VideoItem cur = getCurrentItem();
-        if (cur == null) return;
-        fallbackAttempted = true;
-        long pos = getCurrentPositionMs();
-        String playPath = (cur.isVaultItem && tempVaultFile != null) ? tempVaultFile.getAbsolutePath() : cur.path;
-        Boolean desiredPortrait = applyResolvedOrientation(cur);
-        RestoreContext ctx = captureCurrentRestoreContext(pos, !isPausedByUser, MediaProbeHelper.DECODER_SW);
-        startVlcMediaInternal(playPath, cur.path, cur, currentProbe, ++playbackSeq, desiredPortrait,
-                MediaProbeHelper.DECODER_SW, lastPreloadedSubs, ctx);
-        showHud("Switched to Software Decoder");
+        if (isFinishing() || isDestroyed() || voutReceived || isPausedByUser || isEnded) return;
+        if (isCurrentMediaAudioOnly()) return;
+        if (activeEngine == ENGINE_EXO) {
+            if (exoPlayer == null) return;
+            Tracks currentTracks = exoPlayer.getCurrentTracks();
+            if (exoVideoWidth == 0 && exoVideoHeight == 0 && !currentTracks.getGroups().isEmpty()) {
+                boolean hasVideoTrack = false;
+                for (Tracks.Group g : currentTracks.getGroups()) {
+                    if (g.getType() == C.TRACK_TYPE_VIDEO) {
+                        hasVideoTrack = true;
+                        break;
+                    }
+                }
+                if (!hasVideoTrack) return;
+            }
+            if (exoPlayer.getPlaybackState() == Player.STATE_BUFFERING && !exoBufferingWatchdogExtended) {
+                exoBufferingWatchdogExtended = true;
+                handler.postDelayed(hwFallbackWatchdogRun, 1500L);
+                return;
+            }
+            triggerNextDecoderFallback("exo_no_vout");
+            return;
+        }
+        if (mMediaPlayer == null) return;
+        try {
+            if (mMediaPlayer.getVideoTracksCount() <= 0 && (currentProbe == null || !currentProbe.hasVideo)) {
+                return;
+            }
+        } catch (Exception ignored) {}
+        triggerNextDecoderFallback("vlc_no_vout");
     }
 
     private void attachVlcListener(final int seq) {
@@ -2823,6 +3032,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                 isEnded = false;
                 if (!pendingPausedFrameRefresh) {
                     isPausedByUser = false;
+                    syncAudioFocusPolicy(true);
                     btnPlayPause.setImageResource(R.drawable.ic_pause);
                     updateMediaSessionState(PlaybackState.STATE_PLAYING);
                 }
@@ -2876,10 +3086,8 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                 }
             } else if (ev.type == MediaPlayer.Event.EncounteredError) {
                 handler.removeCallbacks(hwFallbackWatchdogRun);
-                if (!fallbackAttempted && activeDecoder != MediaProbeHelper.DECODER_SW && prefs.isAutoHwToSwFallback()) {
-                    checkHwFallbackWatchdog();
-                } else {
-                    Toast.makeText(this, "Playback error — try switching decoder in Tools", Toast.LENGTH_SHORT).show();
+                if (!triggerNextDecoderFallback("vlc_error")) {
+                    Toast.makeText(this, "Playback error — format not supported", Toast.LENGTH_SHORT).show();
                 }
             }
         }));
@@ -3700,12 +3908,12 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         }
         if (floatingActionsRow != null) {
             floatingActionsRow.setTranslationX(UiHelper.dp(this, floatX));
-            floatingActionsRow.setTranslationY(UiHelper.dp(this, floatY));
+            floatingActionsRow.setTranslationY(UiHelper.dp(this, 16 + floatY));
         }
-        float seekTransY = UiHelper.dp(this, 2 + seekY);
+        float seekTransY = UiHelper.dp(this, 4 + seekY);
         if (seekBarRow != null) seekBarRow.setTranslationY(seekTransY);
         if (timeRow != null) timeRow.setTranslationY(seekTransY);
-        if (bottomDockCard != null) bottomDockCard.setTranslationY(UiHelper.dp(this, dockY));
+        if (bottomDockCard != null) bottomDockCard.setTranslationY(UiHelper.dp(this, -4 + dockY));
 
         updateStartOverPosition(false);
         updateSubtitleHudClearance(false);
@@ -3915,6 +4123,8 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             prefs.setDecoderMode(mode);
             if (it.path != null) prefs.setFileDecoderMode(it.path, -1);
         }
+        triedDecoderSlotsMask = 0;
+        fallbackAttempted = false;
         long pos = getCurrentPositionMs();
         String p = (it.isVaultItem && tempVaultFile != null) ? tempVaultFile.getAbsolutePath() : it.path;
         Boolean desiredPortrait = applyResolvedOrientation(it);
@@ -4341,17 +4551,17 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     private void saveScreenshotBitmap(Bitmap bmp) {
         try {
             ContentValues cv = new ContentValues();
-            cv.put(MediaStore.Images.Media.DISPLAY_NAME, "NexaPlayer_" + System.currentTimeMillis() + ".jpg");
+            cv.put(MediaStore.Images.Media.DISPLAY_NAME, "ArchPlayer_" + System.currentTimeMillis() + ".jpg");
             cv.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                cv.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/NexaPlayer");
+                cv.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/ArchPlayer");
             }
             Uri uri = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv);
             if (uri != null) {
                 try (OutputStream os = getContentResolver().openOutputStream(uri)) {
                     if (os != null) {
                         bmp.compress(Bitmap.CompressFormat.JPEG, 95, os);
-                        Toast.makeText(this, "Saved to Pictures/NexaPlayer", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(this, "Saved to Pictures/ArchPlayer", Toast.LENGTH_SHORT).show();
                     }
                 }
             }
@@ -5508,6 +5718,8 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             resumePlayback();
         } else if (!leftToBackground && hasStartedPlayback && !isPausedByUser && !isEnded && !isPlaybackRunning()) {
             resumePlayback();
+        } else {
+            syncAudioFocusPolicy(isPlaybackRunning() || (!isPausedByUser && !isEnded && hasStartedPlayback));
         }
         if (showControlsAfterPipExpand) {
             showControlsAfterPipExpand = false;
@@ -5593,6 +5805,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         holder.libVLC = mLibVLC;
         holder.mediaSession = mediaSession;
         holder.focusListener = focusListener;
+        holder.audioFocusRequestObj = audioFocusRequestObj;
         holder.stopAndReleaseAll(this);
 
         exoPlayer = null;
@@ -5601,6 +5814,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         mLibVLC = null;
         mediaSession = null;
         focusListener = null;
+        audioFocusRequestObj = null;
         hasAudioFocus = false;
 
         cleanupVaultPlay();

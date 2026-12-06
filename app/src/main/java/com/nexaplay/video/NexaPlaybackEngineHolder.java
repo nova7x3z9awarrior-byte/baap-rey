@@ -1,12 +1,15 @@
 package com.nexaplay.video;
 
 import android.content.Context;
+import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
 import android.net.Uri;
+import android.os.Build;
 import androidx.annotation.Nullable;
 import androidx.annotation.OptIn;
+import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.PlaybackParameters;
@@ -49,6 +52,7 @@ public final class NexaPlaybackEngineHolder {
     @Nullable public IMedia vlcCurrentMedia;
     @Nullable public MediaSession mediaSession;
     @Nullable public AudioManager.OnAudioFocusChangeListener focusListener;
+    @Nullable public Object audioFocusRequestObj;
 
     public boolean bgServiceActive = false;
     public boolean hasActiveSession = false;
@@ -164,10 +168,12 @@ public final class NexaPlaybackEngineHolder {
                 if (activeEngine == ENGINE_EXO && exoPlayer != null) exoPlayer.pause();
                 else if (vlcPlayer != null && vlcPlayer.isPlaying()) vlcPlayer.pause();
             } catch (Exception ignored) {}
+            if (activeEngine == ENGINE_VLC) abandonAudioFocusCompat(context);
             updateSessionState(PlaybackState.STATE_PAUSED);
         } else {
             isPausedByUser = false;
             isEnded = false;
+            syncHeadlessAudioFocus(context, true);
             try {
                 if (activeEngine == ENGINE_EXO && exoPlayer != null) exoPlayer.play();
                 else if (vlcPlayer != null) vlcPlayer.play();
@@ -222,6 +228,7 @@ public final class NexaPlaybackEngineHolder {
         pm.markWatched(item.path);
         long startPos = pm.isResumeEnabled() ? PrefsManager.computeResumeBackstepMs(pm.getPosition(item.path), item.duration) : 0L;
 
+        syncHeadlessAudioFocus(context, true);
         try {
             if (activeEngine == ENGINE_EXO && exoPlayer != null) {
                 Uri uri = item.path.startsWith("content://") ? Uri.parse(item.path) : Uri.fromFile(new File(item.path));
@@ -250,6 +257,74 @@ public final class NexaPlaybackEngineHolder {
             }
         } catch (Exception ignored) {}
         NexaPlaybackService.updateIfRunning(context);
+    }
+
+    private void syncHeadlessAudioFocus(@Nullable Context context, boolean playing) {
+        if (context == null) return;
+        boolean wantFocus = new PrefsManager(context.getApplicationContext()).isAudioFocus();
+        if (activeEngine == ENGINE_EXO) {
+            abandonAudioFocusCompat(context);
+            if (exoPlayer != null) {
+                AudioAttributes attrs = new AudioAttributes.Builder()
+                        .setUsage(C.USAGE_MEDIA)
+                        .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                        .build();
+                exoPlayer.setAudioAttributes(attrs, wantFocus);
+            }
+        } else if (wantFocus && playing) {
+            AudioManager am = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
+            if (am == null) return;
+            if (focusListener == null) {
+                focusListener = focusChange -> {
+                    if (activeEngine != ENGINE_VLC) return;
+                    if (focusChange == AudioManager.AUDIOFOCUS_LOSS
+                            || focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+                        if (vlcPlayer != null) {
+                            try { if (vlcPlayer.isPlaying()) vlcPlayer.pause(); } catch (Exception ignored) {}
+                        }
+                        isPausedByUser = true;
+                        updateSessionState(PlaybackState.STATE_PAUSED);
+                        NexaPlaybackService.updateIfRunning(context.getApplicationContext());
+                    }
+                };
+            }
+            int res;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                if (!(audioFocusRequestObj instanceof AudioFocusRequest)) {
+                    android.media.AudioAttributes sysAttrs = new android.media.AudioAttributes.Builder()
+                            .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MOVIE)
+                            .build();
+                    audioFocusRequestObj = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                            .setAudioAttributes(sysAttrs)
+                            .setAcceptsDelayedFocusGain(false)
+                            .setWillPauseWhenDucked(false)
+                            .setOnAudioFocusChangeListener(focusListener)
+                            .build();
+                }
+                res = am.requestAudioFocus((AudioFocusRequest) audioFocusRequestObj);
+            } else {
+                res = am.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
+            }
+            hasAudioFocus = (res == AudioManager.AUDIOFOCUS_REQUEST_GRANTED);
+        } else if (!wantFocus) {
+            abandonAudioFocusCompat(context);
+        }
+    }
+
+    private void abandonAudioFocusCompat(@Nullable Context context) {
+        if (context == null) return;
+        AudioManager am = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
+        if (am != null) {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && audioFocusRequestObj instanceof AudioFocusRequest) {
+                    am.abandonAudioFocusRequest((AudioFocusRequest) audioFocusRequestObj);
+                } else if (focusListener != null) {
+                    am.abandonAudioFocus(focusListener);
+                }
+            } catch (Exception ignored) {}
+        }
+        hasAudioFocus = false;
     }
 
     public void updateSessionState(int state) {
@@ -312,14 +387,9 @@ public final class NexaPlaybackEngineHolder {
         if (context != null) {
             savePositionIfPossible(context);
             NexaPlaybackService.stopService(context);
-            if (focusListener != null) {
-                AudioManager am = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
-                if (am != null) {
-                    try { am.abandonAudioFocus(focusListener); } catch (Exception ignored) {}
-                }
-                hasAudioFocus = false;
-                focusListener = null;
-            }
+            abandonAudioFocusCompat(context);
+            focusListener = null;
+            audioFocusRequestObj = null;
         }
         if (mediaSession != null) {
             try { mediaSession.setActive(false); mediaSession.release(); } catch (Exception ignored) {}

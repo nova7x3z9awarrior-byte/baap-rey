@@ -223,13 +223,13 @@ class PlaybackLogicUnitTest {
     }
 
     @Test
-    fun stringsXml_hasNexaPlayerAppName() {
+    fun stringsXml_hasArchPlayerAppName() {
         val stringsFile = listOf(
             File("src/main/res/values/strings.xml"),
             File("app/src/main/res/values/strings.xml")
         ).first { it.exists() }
         val xml = stringsFile.readText()
-        assertTrue(xml.contains("<string name=\"app_name\">Nexa Player</string>"))
+        assertTrue(xml.contains("<string name=\"app_name\">Arch Player</string>"))
     }
 
     @Test
@@ -369,7 +369,9 @@ class PlaybackLogicUnitTest {
         assertTrue(controlsIdx >= 0)
         assertTrue(startOverIdx > controlsIdx)
         assertTrue(playerXml.contains("android:translationY=\"-2dp\""))
-        assertTrue(playerXml.contains("android:translationY=\"2dp\""))
+        assertTrue(playerXml.contains("android:translationY=\"4dp\""))
+        assertTrue(playerXml.contains("android:translationY=\"16dp\""))
+        assertTrue(playerXml.contains("android:translationY=\"-4dp\""))
         assertTrue(playerXml.contains("android:layout_marginBottom=\"11dp\""))
     }
 
@@ -482,14 +484,14 @@ class PlaybackLogicUnitTest {
             File("src/main/res/drawable/ic_launcher_fg.xml"),
             File("app/src/main/res/drawable/ic_launcher_fg.xml")
         ).first { it.exists() }.readText()
-        assertTrue(fgXml.contains("nexa_mx_style_icon_1796406275750"))
+        assertTrue(fgXml.contains("arch_launcher_icon"))
         assertTrue(fgXml.contains("android:gravity=\"center\""))
 
         val bgXml = listOf(
             File("src/main/res/drawable/ic_launcher_bg.xml"),
             File("app/src/main/res/drawable/ic_launcher_bg.xml")
         ).first { it.exists() }.readText()
-        assertTrue(bgXml.contains("#1476FB"))
+        assertTrue(bgXml.contains("#020DFC"))
     }
 
     @Test
@@ -514,5 +516,60 @@ class PlaybackLogicUnitTest {
         assertTrue(playerJava.contains("startEmbeddedSubtitleExtractionForVlc"))
         assertTrue(playerJava.contains("activateVlcSpuTrackForOverlayOrNative"))
         assertTrue(playerJava.contains("vlcSubtitleTickRun"))
+    }
+
+    @Test
+    fun universalDecoderFallbackChain_cyclesThroughAllAvailableEnginesAndDecoders() {
+        // Starting on Exo HW cycles VLC SW -> VLC HW+ -> VLC HW -> exhausted (-1)
+        var mask = 1 shl MediaProbeHelper.SLOT_EXO_HW
+        val s1 = MediaProbeHelper.nextFallbackSlot(MediaProbeHelper.SLOT_EXO_HW, mask)
+        assertEquals(MediaProbeHelper.SLOT_VLC_SW, s1)
+        mask = mask or (1 shl s1)
+        val s2 = MediaProbeHelper.nextFallbackSlot(s1, mask)
+        assertEquals(MediaProbeHelper.SLOT_VLC_HW_PLUS, s2)
+        mask = mask or (1 shl s2)
+        val s3 = MediaProbeHelper.nextFallbackSlot(s2, mask)
+        assertEquals(MediaProbeHelper.SLOT_VLC_HW, s3)
+        mask = mask or (1 shl s3)
+        assertEquals(-1, MediaProbeHelper.nextFallbackSlot(s3, mask))
+
+        // Starting on VLC SW tries Exo HW -> VLC HW+ -> VLC HW -> exhausted (-1)
+        var swMask = 1 shl MediaProbeHelper.SLOT_VLC_SW
+        val a1 = MediaProbeHelper.nextFallbackSlot(MediaProbeHelper.SLOT_VLC_SW, swMask)
+        assertEquals(MediaProbeHelper.SLOT_EXO_HW, a1)
+        swMask = swMask or (1 shl a1)
+        val a2 = MediaProbeHelper.nextFallbackSlot(a1, swMask)
+        assertEquals(MediaProbeHelper.SLOT_VLC_HW_PLUS, a2)
+        swMask = swMask or (1 shl a2)
+        val a3 = MediaProbeHelper.nextFallbackSlot(a2, swMask)
+        assertEquals(MediaProbeHelper.SLOT_VLC_HW, a3)
+        swMask = swMask or (1 shl a3)
+        assertEquals(-1, MediaProbeHelper.nextFallbackSlot(a3, swMask))
+    }
+
+    @Test
+    fun audioFocusToggleAndFallbackWatchdog_areWiredAcrossEnginesAndSettings() {
+        val prefsJava = listOf(
+            File("src/main/java/com/nexaplay/video/PrefsManager.java"),
+            File("app/src/main/java/com/nexaplay/video/PrefsManager.java")
+        ).first { it.exists() }.readText()
+        assertTrue(prefsJava.contains("setAudioFocus(boolean v)"))
+
+        val settingsJava = listOf(
+            File("src/main/java/com/nexaplay/video/SettingsActivity.java"),
+            File("app/src/main/java/com/nexaplay/video/SettingsActivity.java")
+        ).first { it.exists() }.readText()
+        assertTrue(settingsJava.contains("Pause other audio apps"))
+        assertTrue(settingsJava.contains("prefs.setAudioFocus(v)"))
+
+        val playerJava = listOf(
+            File("src/main/java/com/nexaplay/video/PlayerActivity.java"),
+            File("app/src/main/java/com/nexaplay/video/PlayerActivity.java")
+        ).first { it.exists() }.readText()
+        assertTrue(playerJava.contains("syncAudioFocusPolicy"))
+        assertTrue(playerJava.contains("requestVlcAudioFocusIfEnabled"))
+        assertTrue(playerJava.contains("abandonManualAudioFocus"))
+        assertTrue(playerJava.contains("triggerNextDecoderFallback"))
+        assertTrue(playerJava.contains("exo_unsupported_video"))
     }
 }

@@ -76,6 +76,7 @@ public class PrefsManager {
     public void setDecoderMode(int d) { p.edit().putInt("decoder_mode", d).apply(); }
     public boolean isBgAudioDefault() { return p.getBoolean("bg_audio", false); }
     public boolean isAudioFocus() { return p.getBoolean("audio_focus", true); }
+    public void setAudioFocus(boolean v) { p.edit().putBoolean("audio_focus", v).apply(); }
     public boolean isStereoMono() { return p.getBoolean("mono_audio", false); }
     public boolean isSubAutoLoad() { return p.getBoolean("sub_auto", true); }
     public int getSubSize() { return p.getInt("sub_size", 20); }

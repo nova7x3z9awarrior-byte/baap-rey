@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Nexa Player"
+rootProject.name = "Arch Player"
 
 include(":app")

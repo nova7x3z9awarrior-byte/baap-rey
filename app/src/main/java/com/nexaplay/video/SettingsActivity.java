@@ -179,7 +179,7 @@ public class SettingsActivity extends AppCompatActivity {
         addC(R.drawable.ic_globe_outline, "Preferred audio language", langLabels, aLangIdx, i -> prefs.setPreferredAudioLang(langCodes[i]));
         addS(R.drawable.ic_headphone, "Pause when headphones unplug", "Auto-pause on audio becoming noisy", prefs.isPauseOnNoisy(), v -> prefs.raw().edit().putBoolean("pause_on_noisy", v).apply());
         addS(R.drawable.ic_headphone, "Background audio", "Continue audio when minimized", prefs.isBgAudioDefault(), v -> prefs.raw().edit().putBoolean("bg_audio", v).apply());
-        addS(R.drawable.ic_volume, "Audio focus", "Pause when another app plays audio", prefs.isAudioFocus(), v -> prefs.raw().edit().putBoolean("audio_focus", v).apply());
+        addS(R.drawable.ic_volume, "Pause other audio apps", "Stop music or other players on play (Audio focus)", prefs.isAudioFocus(), v -> prefs.setAudioFocus(v));
         addS(R.drawable.ic_volume, "Mono audio output", "Combine stereo channels to mono", prefs.isStereoMono(), v -> prefs.raw().edit().putBoolean("mono_audio", v).apply());
         addC(R.drawable.ic_sleep, "Sleep timer default action", new String[]{"Pause Playback", "Pause & Close Player"}, prefs.getSleepTimerAction(), i -> prefs.setSleepTimerAction(i));
 
@@ -255,7 +255,7 @@ public class SettingsActivity extends AppCompatActivity {
         addS(R.drawable.ic_eye_outline, "Show hidden files", "Include dot-prefixed folders", prefs.isShowHidden(), v -> { prefs.raw().edit().putBoolean("show_hidden", v).apply(); MainActivity.markLibraryDirty(); });
         addS(R.drawable.ic_eye_outline, "Show file extensions", "Display .mp4 / .mkv / .webm", prefs.isShowExt(), v -> prefs.raw().edit().putBoolean("show_ext", v).apply());
         addA(R.drawable.ic_folder_outline, "Unhide all hidden folders", "Restore hidden library folders", () -> { prefs.clearExcludedFolders(); MainActivity.markLibraryDirty(); Toast.makeText(this, "Hidden folders restored", Toast.LENGTH_SHORT).show(); });
-        addS(R.drawable.ic_vault, "Biometric App Lock", "Require device biometric unlock when opening Nexa Player", prefs.isAppLockEnabled(), v -> {
+        addS(R.drawable.ic_vault, "Biometric App Lock", "Require device biometric unlock when opening Arch Player", prefs.isAppLockEnabled(), v -> {
             if (v && BiometricManager.from(this).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) != BiometricManager.BIOMETRIC_SUCCESS) {
                 Toast.makeText(this, "No biometric lock enrolled on this device", Toast.LENGTH_SHORT).show();
                 prefs.setAppLockEnabled(false);
@@ -273,7 +273,7 @@ public class SettingsActivity extends AppCompatActivity {
                 prefs.setVaultBiometricEnabled(v);
             }
         });
-        addI(R.drawable.ic_info, "Offline Engine Info", "Nexa Player v3.0 • 100% Offline • LibVLC + MediaCodec");
+        addI(R.drawable.ic_info, "Offline Engine Info", "Arch Player v3.0 • 100% Offline • LibVLC + MediaCodec");
         addA(R.drawable.ic_info, "View last crash log", "Check diagnostic engine log", () -> UiHelper.showDialog(UiHelper.dialogBuilder(this)
                 .setTitle("Last Crash Log").setMessage(prefs.getLastCrash()).setPositiveButton("OK", null)));
     }
