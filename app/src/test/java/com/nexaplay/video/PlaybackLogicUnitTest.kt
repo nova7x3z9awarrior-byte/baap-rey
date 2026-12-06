@@ -147,7 +147,7 @@ class PlaybackLogicUnitTest {
         assertEquals(listOf("Zeta_4K.mkv", "MidClip.webm", "Alpha.mp4"), list.map { it.title })
 
         MediaLibraryScanner.sortVideos(list, MediaLibraryScanner.SORT_DATE_MOD, false, null)
-        assertEquals(listOf("MidClip.webm", "Alpha.mp4", "Zeta_4K.mkv"), list.map { it.title })
+        assertEquals(listOf("Zeta_4K.mkv", "MidClip.webm", "Alpha.mp4"), list.map { it.title })
 
         val spec4k = MediaLibraryScanner.FilterSpec().apply {
             resolutionBucket = MediaLibraryScanner.FILTER_RES_4K
@@ -571,5 +571,138 @@ class PlaybackLogicUnitTest {
         assertTrue(playerJava.contains("abandonManualAudioFocus"))
         assertTrue(playerJava.contains("triggerNextDecoderFallback"))
         assertTrue(playerJava.contains("exo_unsupported_video"))
+    }
+
+    @Test
+    fun sensitivityDefault_isNormal1xAndAudioDecoderFallbackIsWired() {
+        val prefsJava = listOf(
+            File("src/main/java/com/nexaplay/video/PrefsManager.java"),
+            File("app/src/main/java/com/nexaplay/video/PrefsManager.java")
+        ).first { it.exists() }.readText()
+        assertTrue(prefsJava.contains("p.getFloat(\"v_sens\", 1.0f)"))
+
+        val settingsJava = listOf(
+            File("src/main/java/com/nexaplay/video/SettingsActivity.java"),
+            File("app/src/main/java/com/nexaplay/video/SettingsActivity.java")
+        ).first { it.exists() }.readText()
+        assertTrue(settingsJava.contains("Normal (1x)"))
+
+        val playerJava = listOf(
+            File("src/main/java/com/nexaplay/video/PlayerActivity.java"),
+            File("app/src/main/java/com/nexaplay/video/PlayerActivity.java")
+        ).first { it.exists() }.readText()
+        assertTrue(playerJava.contains("exo_audio_codec_error"))
+        assertTrue(playerJava.contains("exo_audio_sink_error"))
+        assertTrue(playerJava.contains("exo_unsupported_audio"))
+        assertTrue(playerJava.contains("checkAudioFallbackWatchdog"))
+        assertTrue(playerJava.contains("audioFallbackWatchdogRun"))
+    }
+
+    @Test
+    fun fileManagerHelper_sortOrdersSanitizationAndRealFileOperationsWork() {
+        assertEquals(listOf("A to Z", "Z to A"), FileManagerHelper.orderLabelsFor(MediaLibraryScanner.SORT_NAME).toList())
+        assertEquals(listOf("New to old", "Old to new"), FileManagerHelper.orderLabelsFor(MediaLibraryScanner.SORT_DATE_MOD).toList())
+        assertEquals(listOf("Long to short", "Short to long"), FileManagerHelper.orderLabelsFor(MediaLibraryScanner.SORT_DURATION).toList())
+        assertEquals(listOf("Large to small", "Small to large"), FileManagerHelper.orderLabelsFor(MediaLibraryScanner.SORT_SIZE).toList())
+
+        assertTrue(FileManagerHelper.isFirstOrderSelected(MediaLibraryScanner.SORT_NAME, true))
+        assertFalse(FileManagerHelper.isFirstOrderSelected(MediaLibraryScanner.SORT_DATE_MOD, true))
+        assertFalse(FileManagerHelper.ascFromOrderChoice(MediaLibraryScanner.SORT_SIZE, true))
+        assertTrue(FileManagerHelper.ascFromOrderChoice(MediaLibraryScanner.SORT_NAME, true))
+
+        assertEquals("clip.mp4", FileManagerHelper.ensureExtensionIfMissing("orig.mp4", "clip"))
+        assertEquals("clean_folder", FileManagerHelper.sanitizeFileName("  clean_folder/\\  "))
+
+        val rootDir = kotlin.io.path.createTempDirectory("arch_fm_test").toFile()
+        try {
+            val srcDir = File(rootDir, "SourceFolder").apply { mkdirs() }
+            val dstDir = File(rootDir, "DestFolder").apply { mkdirs() }
+            assertTrue(FileManagerHelper.isSelfOrDescendantDir(srcDir, setOf(srcDir.canonicalPath)))
+            assertTrue(FileManagerHelper.isSelfOrDescendantDir(File(srcDir, "Child"), setOf(srcDir.canonicalPath)))
+            assertFalse(FileManagerHelper.isSelfOrDescendantDir(dstDir, setOf(srcDir.canonicalPath)))
+
+            val vidFile = File(srcDir, "movie.mp4").apply { writeText("video_bytes") }
+            val subFile = File(srcDir, "movie.srt").apply { writeText("1\n00:00:01,000 --> 00:00:02,000\nHi") }
+            val item = VideoItem().apply {
+                title = "movie.mp4"
+                path = vidFile.absolutePath
+            }
+
+            assertTrue(FileManagerHelper.renameVideoOnDisk(null, item, "renamed_film", null))
+            val renamedVid = File(srcDir, "renamed_film.mp4")
+            val renamedSub = File(srcDir, "renamed_film.srt")
+            assertTrue(renamedVid.exists())
+            assertTrue(renamedSub.exists())
+            assertFalse(vidFile.exists())
+            assertFalse(subFile.exists())
+
+            val movedItem = VideoItem().apply {
+                title = renamedVid.name
+                path = renamedVid.absolutePath
+            }
+            val copyRes = FileManagerHelper.copyOrMoveSelection(null, null, listOf(movedItem), dstDir, false, null)
+            assertEquals(1, copyRes.succeeded)
+            assertEquals(0, copyRes.failed)
+            assertTrue(renamedVid.exists())
+            assertTrue(File(dstDir, "renamed_film.mp4").exists())
+            assertTrue(File(dstDir, "renamed_film.srt").exists())
+
+            val secondTarget = File(rootDir, "MoveTarget").apply { mkdirs() }
+            val moveRes = FileManagerHelper.copyOrMoveSelection(null, null, listOf(movedItem), secondTarget, true, null)
+            assertEquals(1, moveRes.succeeded)
+            assertFalse(renamedVid.exists())
+            assertFalse(renamedSub.exists())
+            assertTrue(File(secondTarget, "renamed_film.mp4").exists())
+            assertTrue(File(secondTarget, "renamed_film.srt").exists())
+        } finally {
+            rootDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun splashWordmarkFileManagerUiAndSortXml_verifyRequiredResourcesAndIds() {
+        val v31Styles = listOf(
+            File("src/main/res/values-v31/styles.xml"),
+            File("app/src/main/res/values-v31/styles.xml")
+        ).first { it.exists() }.readText()
+        assertTrue(v31Styles.contains("ic_launcher_splash_art"))
+
+        val launchBg = listOf(
+            File("src/main/res/drawable/bg_launch_splash.xml"),
+            File("app/src/main/res/drawable/bg_launch_splash.xml")
+        ).first { it.exists() }.readText()
+        assertTrue(launchBg.contains("ic_launcher_splash_art"))
+
+        val mainXml = listOf(
+            File("src/main/res/layout/activity_main.xml"),
+            File("app/src/main/res/layout/activity_main.xml")
+        ).first { it.exists() }.readText()
+        assertTrue(mainXml.contains("android:id=\"@+id/ivBrandLogo\""))
+        assertTrue(mainXml.contains("android:layout_height=\"30dp\""))
+        assertTrue(mainXml.contains("btnBatchPlayAll"))
+        assertTrue(mainXml.contains("btnBatchInfo"))
+        assertTrue(mainXml.contains("btnActionSelectAll"))
+        assertTrue(mainXml.contains("btnActionCopy"))
+        assertTrue(mainXml.contains("btnActionMove"))
+        assertTrue(mainXml.contains("btnActionRename"))
+        assertTrue(mainXml.contains("btnActionVault"))
+        assertTrue(mainXml.contains("btnActionDelete"))
+        assertTrue(mainXml.contains("footerNavSpacer"))
+        assertTrue(mainXml.contains("destinationPickerOverlay"))
+        assertTrue(mainXml.contains("btnPickerCreate"))
+        assertTrue(mainXml.contains("btnPickerConfirm"))
+
+        val sortXml = listOf(
+            File("src/main/res/layout/dialog_sort.xml"),
+            File("app/src/main/res/layout/dialog_sort.xml")
+        ).first { it.exists() }.readText()
+        assertTrue(sortXml.contains("Sort by"))
+        assertTrue(sortXml.contains("rbName"))
+        assertTrue(sortXml.contains("rbDate"))
+        assertTrue(sortXml.contains("rbLength"))
+        assertTrue(sortXml.contains("rbSize"))
+        assertTrue(sortXml.contains("rbOrderFirst"))
+        assertTrue(sortXml.contains("rbOrderSecond"))
+        assertTrue(sortXml.contains("btnSortDone"))
     }
 }

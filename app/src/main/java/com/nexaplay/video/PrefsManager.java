@@ -22,7 +22,7 @@ public class PrefsManager {
     public int getOrientationMode() { return p.getInt("orient_mode", 0); }
     public int getVolumeSide() { return p.getInt("vol_side", 1); }
     public int getBrightSide() { return p.getInt("bright_side", 0); }
-    public float getVerticalSensitivity() { return p.getFloat("v_sens", 2.5f); }
+    public float getVerticalSensitivity() { return p.getFloat("v_sens", 1.0f); }
     public float getPinchSensitivity() { return p.getFloat("pinch_sens", 1.6f); }
     public static String sortScopeKey(FolderItem openFolder, int category) {
         if (openFolder != null && openFolder.name != null) return "F:" + openFolder.name;
@@ -36,15 +36,13 @@ public class PrefsManager {
         if (p.contains("sort_m_global")) {
             return p.getInt("sort_m_global", 0);
         }
-        String key = (scopeKey == null || scopeKey.isEmpty()) ? "__HOME__" : scopeKey;
-        return p.getInt("sort_m_" + key, 0);
+        return p.getInt("sort_m___HOME__", 0);
     }
     public boolean isSortAsc(String scopeKey) {
         if (p.contains("sort_a_global")) {
             return p.getBoolean("sort_a_global", true);
         }
-        String key = (scopeKey == null || scopeKey.isEmpty()) ? "__HOME__" : scopeKey;
-        return p.getBoolean("sort_a_" + key, true);
+        return p.getBoolean("sort_a___HOME__", true);
     }
     public void setSort(String scopeKey, int m, boolean asc) {
         p.edit().putInt("sort_m_global", m).putBoolean("sort_a_global", asc).apply();

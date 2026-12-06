@@ -92,6 +92,7 @@ import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.SeekParameters;
+import androidx.media3.exoplayer.analytics.AnalyticsListener;
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import org.videolan.libvlc.LibVLC;
@@ -129,6 +130,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     private int activeEngine = ENGINE_EXO;
     private ExoPlayer exoPlayer;
     private Player.Listener exoPlayerListener;
+    private AnalyticsListener exoAnalyticsListener;
     private DefaultTrackSelector exoTrackSelector;
     private final NexaAudioFxHelper audioFxHelper = NexaPlaybackEngineHolder.get().audioFxHelper;
     private LibVLC mLibVLC;
@@ -290,6 +292,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     private Runnable pendingPausedFramePauseRun = null;
     private final Runnable seekFlushRun = this::flushPendingSeek;
     private final Runnable hwFallbackWatchdogRun = this::checkHwFallbackWatchdog;
+    private final Runnable audioFallbackWatchdogRun = this::checkAudioFallbackWatchdog;
     private final Handler handler = new Handler(Looper.getMainLooper());
 
     private final NexaPlaybackEngineHolder.AttachedPlayerCallbacks holderCallbacks =
@@ -811,6 +814,28 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                     }
                     if (hasVideoGroup && !hasSupportedVideoTrack) {
                         triggerNextDecoderFallback("exo_unsupported_video");
+                        return;
+                    }
+                }
+                String savedAud = activeKeyPath != null ? prefs.getSavedAudioTrackSpec(activeKeyPath) : null;
+                boolean userDisabledAudio = "DISABLE".equals(savedAud);
+                if (!userDisabledAudio) {
+                    boolean hasAudioGroup = false;
+                    boolean hasSupportedAudioTrack = false;
+                    for (Tracks.Group grp : tracks.getGroups()) {
+                        if (grp.getType() == C.TRACK_TYPE_AUDIO) {
+                            hasAudioGroup = true;
+                            if (grp.isSupported()) {
+                                hasSupportedAudioTrack = true;
+                                break;
+                            }
+                        }
+                    }
+                    if ((hasAudioGroup && !hasSupportedAudioTrack)
+                            || (!hasAudioGroup && currentProbe != null && currentProbe.hasAudio && !tracks.getGroups().isEmpty())) {
+                        if (triggerNextDecoderFallback("exo_unsupported_audio")) {
+                            return;
+                        }
                     }
                 }
             }
@@ -828,6 +853,29 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             }
         };
         exoPlayer.addListener(exoPlayerListener);
+        if (exoAnalyticsListener != null) {
+            try { exoPlayer.removeAnalyticsListener(exoAnalyticsListener); } catch (Exception ignored) {}
+        }
+        exoAnalyticsListener = new AnalyticsListener() {
+            @Override public void onAudioCodecError(@NonNull EventTime eventTime, @NonNull Exception audioCodecError) {
+                if (activeEngine != ENGINE_EXO || isFinishing() || isDestroyed()) return;
+                handler.post(() -> {
+                    if (activeEngine == ENGINE_EXO && !isFinishing() && !isDestroyed()) {
+                        triggerNextDecoderFallback("exo_audio_codec_error");
+                    }
+                });
+            }
+
+            @Override public void onAudioSinkError(@NonNull EventTime eventTime, @NonNull Exception audioSinkError) {
+                if (activeEngine != ENGINE_EXO || isFinishing() || isDestroyed()) return;
+                handler.post(() -> {
+                    if (activeEngine == ENGINE_EXO && !isFinishing() && !isDestroyed()) {
+                        triggerNextDecoderFallback("exo_audio_sink_error");
+                    }
+                });
+            }
+        };
+        exoPlayer.addAnalyticsListener(exoAnalyticsListener);
     }
 
     private void applyExoPreferredLanguages() {
@@ -1018,6 +1066,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         handler.removeCallbacks(progressTickRun);
         handler.removeCallbacks(vlcSubtitleTickRun);
         handler.removeCallbacks(hwFallbackWatchdogRun);
+        handler.removeCallbacks(audioFallbackWatchdogRun);
         if (targetEngine == ENGINE_EXO) {
             cancelEmbeddedSubtitleExtraction(true);
             if (mMediaPlayer != null) {
@@ -2251,6 +2300,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         pendingPlayStartRun = null;
         handler.removeCallbacks(seekFlushRun);
         handler.removeCallbacks(hwFallbackWatchdogRun);
+        handler.removeCallbacks(audioFallbackWatchdogRun);
         handler.removeCallbacks(pendingPausedFramePauseRun);
         handler.removeCallbacks(progressTickRun);
         seekCoordinator.reset();
@@ -2635,6 +2685,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         handler.removeCallbacks(pendingPausedFramePauseRun);
         handler.removeCallbacks(seekFlushRun);
         handler.removeCallbacks(hwFallbackWatchdogRun);
+        handler.removeCallbacks(audioFallbackWatchdogRun);
         seekCoordinator.reset();
         isEnded = false;
         exoMediaEnded = false;
@@ -2748,9 +2799,13 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         updateMediaSessionState(isPausedByUser ? PlaybackState.STATE_PAUSED : PlaybackState.STATE_PLAYING);
         syncStateToEngineHolder();
 
-        if (!isPausedByUser && !pendingPausedFrameRefresh && !isCurrentMediaAudioOnly()) {
-            handler.removeCallbacks(hwFallbackWatchdogRun);
-            handler.postDelayed(hwFallbackWatchdogRun, 2200L);
+        if (!isPausedByUser && !pendingPausedFrameRefresh) {
+            if (!isCurrentMediaAudioOnly()) {
+                handler.removeCallbacks(hwFallbackWatchdogRun);
+                handler.postDelayed(hwFallbackWatchdogRun, 2200L);
+            }
+            handler.removeCallbacks(audioFallbackWatchdogRun);
+            handler.postDelayed(audioFallbackWatchdogRun, 2400L);
         }
 
         if (restoreCtx == null) {
@@ -2784,6 +2839,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             handler.removeCallbacks(pendingPausedFramePauseRun);
             handler.removeCallbacks(seekFlushRun);
             handler.removeCallbacks(hwFallbackWatchdogRun);
+            handler.removeCallbacks(audioFallbackWatchdogRun);
             seekCoordinator.reset();
             isEnded = false;
             leftToBackground = false;
@@ -2954,9 +3010,13 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                         syncAudioFocusPolicy(true);
                     }
                     mMediaPlayer.play();
-                    if (!isPausedByUser && !pendingPausedFrameRefresh && !isCurrentMediaAudioOnly()) {
-                        handler.removeCallbacks(hwFallbackWatchdogRun);
-                        handler.postDelayed(hwFallbackWatchdogRun, 1600L);
+                    if (!isPausedByUser && !pendingPausedFrameRefresh) {
+                        if (!isCurrentMediaAudioOnly()) {
+                            handler.removeCallbacks(hwFallbackWatchdogRun);
+                            handler.postDelayed(hwFallbackWatchdogRun, 1600L);
+                        }
+                        handler.removeCallbacks(audioFallbackWatchdogRun);
+                        handler.postDelayed(audioFallbackWatchdogRun, 2400L);
                     }
                 } else {
                     handler.postDelayed(this, 16L);
@@ -2998,6 +3058,45 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             }
         } catch (Exception ignored) {}
         triggerNextDecoderFallback("vlc_no_vout");
+    }
+
+    private void checkAudioFallbackWatchdog() {
+        if (isFinishing() || isDestroyed() || isPausedByUser || isEnded || isMuted) return;
+        String savedAud = activeKeyPath != null ? prefs.getSavedAudioTrackSpec(activeKeyPath) : null;
+        if ("DISABLE".equals(savedAud)) return;
+        boolean expectedAudio = currentProbe != null && currentProbe.hasAudio;
+        if (activeEngine == ENGINE_EXO) {
+            if (exoPlayer == null) return;
+            if (exoPlayer.getPlaybackState() == Player.STATE_BUFFERING) {
+                handler.postDelayed(audioFallbackWatchdogRun, 1500L);
+                return;
+            }
+            Tracks currentTracks = exoPlayer.getCurrentTracks();
+            boolean hasAudioGroup = false;
+            boolean hasSupportedAudio = false;
+            for (Tracks.Group g : currentTracks.getGroups()) {
+                if (g.getType() == C.TRACK_TYPE_AUDIO) {
+                    hasAudioGroup = true;
+                    if (g.isSupported()) {
+                        hasSupportedAudio = true;
+                        break;
+                    }
+                }
+            }
+            if ((hasAudioGroup && !hasSupportedAudio)
+                    || ((expectedAudio || hasAudioGroup) && exoPlayer.getAudioFormat() == null)) {
+                triggerNextDecoderFallback("exo_no_audio");
+            }
+            return;
+        }
+        if (mMediaPlayer == null) return;
+        try {
+            int aCount = mMediaPlayer.getAudioTracksCount();
+            IMedia.Stats st = mCurrentMedia != null ? mCurrentMedia.getStats() : null;
+            if (expectedAudio && (aCount <= 0 || (st != null && st.decodedVideo > 15 && st.decodedAudio == 0))) {
+                triggerNextDecoderFallback("vlc_no_audio");
+            }
+        } catch (Exception ignored) {}
     }
 
     private void attachVlcListener(final int seq) {

@@ -353,7 +353,7 @@ public final class MediaLibraryScanner {
                     c = Long.compare(a.size, b.size);
                     break;
                 case SORT_DATE_MOD:
-                    c = Long.compare(a.dateModified, b.dateModified);
+                    c = Long.compare(Math.max(a.dateModified, a.dateAdded), Math.max(b.dateModified, b.dateAdded));
                     break;
                 case SORT_LAST_PLAYED:
                     long la = prefs != null ? prefs.getLastPlayedEpoch(a.path) : 0L;
