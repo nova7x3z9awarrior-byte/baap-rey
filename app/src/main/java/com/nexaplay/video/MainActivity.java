@@ -75,7 +75,7 @@ public class MainActivity extends AppCompatActivity {
     private AppBarLayout appBarLayout;
     private TextView tvTopTitle, tvEmpty, tvSelectedCount, tvAllFoldersDrop, tvNavVideo, tvNavSettings, tvCountSummary, tvPullRefresh;
     private TextView tvChipContinue, tvChipRecentlyAdded, tvChipUnplayed, tvChipRecent, tvChipFavs, tvChipPlaylist, tvResumeTitle;
-    private ImageView btnBackMain, ivBrandLogo, btnViewToggle, btnFilter, ivNavVideo, ivNavSettings;
+    private ImageView btnBackMain, btnViewToggle, btnFilter, ivNavVideo, ivNavSettings;
     private SearchView searchView;
     private ProgressBar scanProgressBar, pullRefreshSpinner;
     private LinearLayout fabResumePill, emptyContainer, pullRefreshHeader;
@@ -181,7 +181,6 @@ public class MainActivity extends AppCompatActivity {
         tvSelectedCount = findViewById(R.id.tvSelectedCount);
         tvCountSummary = findViewById(R.id.tvCountSummary);
         btnBackMain = findViewById(R.id.btnBackMain);
-        ivBrandLogo = findViewById(R.id.ivBrandLogo);
         searchView = findViewById(R.id.searchView);
         scanProgressBar = findViewById(R.id.scanProgressBar);
         topBar = findViewById(R.id.topBar);
@@ -767,7 +766,7 @@ public class MainActivity extends AppCompatActivity {
         }
         if (navMode == 0) {
             addCompactPopupMenuRow(card, popup, R.drawable.ic_check_circle, "Select items", () -> {
-                if (openFolder == null && category == 0 && !filterSpec.isActive()) {
+                if (isShowingFolderList()) {
                     if (!filteredFolders.isEmpty() && filteredFolders.get(0).name != null) {
                         selectedFolderNames.add(filteredFolders.get(0).name);
                         updateBatchBar();
@@ -1003,7 +1002,7 @@ public class MainActivity extends AppCompatActivity {
             String destKey = currentDestKey();
             boolean layoutChanged = updateLayoutManager();
             RecyclerView.Adapter<?> curAdapter = recyclerView.getAdapter();
-            boolean wantFolders = (openFolder == null && category == 0 && !filterSpec.isActive());
+            boolean wantFolders = isShowingFolderList();
             if (!layoutChanged && wantFolders && curAdapter instanceof FolderAdapter) {
                 Parcelable rvState = recyclerView.getLayoutManager() != null
                         ? recyclerView.getLayoutManager().onSaveInstanceState() : null;
@@ -1244,30 +1243,47 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private void styleTopTitle(boolean isBrandHome) {
-        if (isBrandHome) {
+    private boolean isShowingFolderList() {
+        return navMode == 0 && openFolder == null && category == 0
+                && !filterSpec.isActive() && currentSearchQuery.trim().isEmpty();
+    }
+
+    private void styleTopTitle(boolean isSectionHeader) {
+        if (isSectionHeader) {
             tvTopTitle.setTypeface(brandTypeface, Typeface.BOLD);
             tvTopTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f);
             tvTopTitle.setLetterSpacing(-0.01f);
+            tvTopTitle.setTextColor(0xFFFFFFFF);
         } else {
             tvTopTitle.setTypeface(regularTitleTypeface, Typeface.NORMAL);
             tvTopTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f);
             tvTopTitle.setLetterSpacing(0f);
+            tvTopTitle.setTextColor(0xFFECEEF2);
+        }
+        if (tvTopTitle.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+            ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) tvTopTitle.getLayoutParams();
+            int targetStart = (btnBackMain != null && btnBackMain.getVisibility() == View.VISIBLE)
+                    ? UiHelper.dp(this, 6)
+                    : UiHelper.dp(this, 8);
+            if (mlp.getMarginStart() != targetStart) {
+                mlp.setMarginStart(targetStart);
+                tvTopTitle.setLayoutParams(mlp);
+            }
         }
     }
 
-    private void applyTwoToneBrandTitle() {
-        String full = getString(R.string.app_name);
-        int split = full.indexOf(' ');
-        if (split < 0 && full.regionMatches(true, 0, "Arch", 0, 4)) split = 4;
-        if (split > 0 && split < full.length() - 1) {
-            android.text.SpannableString ss = new android.text.SpannableString(full);
-            ss.setSpan(new android.text.style.ForegroundColorSpan(0xFFFFFFFF), 0, split, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            ss.setSpan(new android.text.style.ForegroundColorSpan(0xFF669DF6), split, full.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            tvTopTitle.setText(ss);
-        } else {
-            tvTopTitle.setText(full);
-            tvTopTitle.setTextColor(0xFFFFFFFF);
+    private String headerTitleForCategory() {
+        switch (category) {
+            case 1: return "All Videos";
+            case 2: return "Recent";
+            case 3: return "Favorites";
+            case 4: return (activePlaylist != null && !activePlaylist.isEmpty()) ? activePlaylist : "Playlists";
+            case 5: return "Recently Added";
+            case 7: return "Continue Watching";
+            case 8: return "Unplayed";
+            case 9: return "Short Clips";
+            case 10: return "Long Clips";
+            default: return "All Folders";
         }
     }
 
@@ -1336,35 +1352,31 @@ public class MainActivity extends AppCompatActivity {
             for (FolderItem f : allFolders) if (f.name.equals(openFolder.name)) { openFolder = f; break; }
             loadSortForCurrentScope();
             btnBackMain.setVisibility(View.VISIBLE);
-            ivBrandLogo.setVisibility(View.GONE);
             tvTopTitle.setVisibility(View.VISIBLE);
             styleTopTitle(false);
             tvTopTitle.setText(openFolder.name);
-            tvTopTitle.setTextColor(0xFFECEEF2);
             currentVideos.clear(); currentVideos.addAll(openFolder.videos);
             showVideoList();
             updateBatchBar();
             restoreScrollStateForKey(destKey, preservedScroll);
             return;
         }
-        if (category > 1) {
-            btnBackMain.setVisibility(View.VISIBLE);
-            ivBrandLogo.setVisibility(View.GONE);
-            tvTopTitle.setVisibility(View.VISIBLE);
-            styleTopTitle(false);
-            tvTopTitle.setTextColor(0xFFECEEF2);
-        } else {
-            btnBackMain.setVisibility(View.GONE);
-            ivBrandLogo.setVisibility(View.VISIBLE);
-            tvTopTitle.setVisibility(View.GONE);
-        }
+        btnBackMain.setVisibility(category > 0 ? View.VISIBLE : View.GONE);
+        tvTopTitle.setVisibility(View.VISIBLE);
+        styleTopTitle(true);
+        tvTopTitle.setText(headerTitleForCategory());
 
         if (category == 0 && !filterSpec.isActive()) {
-            sortFolders(allFolders);
-            filteredFolders.clear();
-            if (currentSearchQuery.isEmpty()) filteredFolders.addAll(allFolders);
-            else for (FolderItem f : allFolders) if (f.name.toLowerCase(Locale.US).contains(currentSearchQuery.toLowerCase(Locale.US))) filteredFolders.add(f);
-            attachFolderAdapter();
+            if (currentSearchQuery.trim().isEmpty()) {
+                sortFolders(allFolders);
+                filteredFolders.clear();
+                filteredFolders.addAll(allFolders);
+                attachFolderAdapter();
+            } else {
+                currentVideos.clear();
+                currentVideos.addAll(allVideos);
+                showVideoList();
+            }
         } else if (category == 0) {
             currentVideos.clear();
             currentVideos.addAll(allVideos);
@@ -1461,7 +1473,6 @@ public class MainActivity extends AppCompatActivity {
         emptyContainer.setVisibility(View.GONE);
         fabResumePill.setVisibility(View.GONE);
         btnBackMain.setVisibility(View.GONE);
-        ivBrandLogo.setVisibility(View.GONE);
         tvTopTitle.setVisibility(View.VISIBLE);
         findViewById(R.id.btnSearch).setVisibility(View.GONE);
         findViewById(R.id.btnTopMore).setVisibility(View.GONE);
@@ -1516,7 +1527,9 @@ public class MainActivity extends AppCompatActivity {
             String filterBadge = filterSpec.isActive() ? " • Filtered" : "";
             tvCountSummary.setText(filteredVideos.size() + (filteredVideos.size() == 1 ? " video" : " videos") + filterBadge);
         }
-        tvEmpty.setText(filterSpec.isActive() ? "No videos match current filters" : "No videos here yet");
+        tvEmpty.setText(!currentSearchQuery.trim().isEmpty()
+                ? "No videos match your search"
+                : (filterSpec.isActive() ? "No videos match current filters" : "No videos here yet"));
         emptyContainer.setVisibility(filteredVideos.isEmpty() && !scanRunning ? View.VISIBLE : View.GONE);
         VideoAdapter adapter = new VideoAdapter(filteredVideos, selectedPaths, prefs, false, prefs.isGridView(), new VideoAdapter.OnVideoAction() {
             @Override public void onPlay(int pos) { playList(filteredVideos, pos, false); }
@@ -1955,7 +1968,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private boolean isAllVisibleSelected() {
-        if (!selectedFolderNames.isEmpty() || (openFolder == null && category == 0 && !filterSpec.isActive())) {
+        if (!selectedFolderNames.isEmpty() || isShowingFolderList()) {
             return !filteredFolders.isEmpty() && selectedFolderNames.size() >= filteredFolders.size();
         }
         return !filteredVideos.isEmpty() && selectedPaths.size() >= filteredVideos.size();
@@ -1982,7 +1995,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void toggleSelectAllVisible() {
-        boolean folderScope = !selectedFolderNames.isEmpty() || (openFolder == null && category == 0 && !filterSpec.isActive());
+        boolean folderScope = !selectedFolderNames.isEmpty() || isShowingFolderList();
         if (folderScope) {
             if (filteredFolders.isEmpty()) return;
             if (selectedFolderNames.size() >= filteredFolders.size()) {
@@ -2559,11 +2572,17 @@ public class MainActivity extends AppCompatActivity {
 
     private void filterList(String q) {
         currentSearchQuery = q == null ? "" : q;
-        String low = currentSearchQuery.toLowerCase(Locale.US);
         if (openFolder == null && category == 0 && !filterSpec.isActive() && navMode == 0) {
-            filteredFolders.clear();
-            for (FolderItem f : allFolders) if (f.name.toLowerCase(Locale.US).contains(low)) filteredFolders.add(f);
-            attachFolderAdapter();
+            if (currentSearchQuery.trim().isEmpty()) {
+                sortFolders(allFolders);
+                filteredFolders.clear();
+                filteredFolders.addAll(allFolders);
+                attachFolderAdapter();
+            } else {
+                currentVideos.clear();
+                currentVideos.addAll(allVideos);
+                showVideoList();
+            }
         } else {
             applyCurrentFilterAndAttach();
         }

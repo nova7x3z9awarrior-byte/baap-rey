@@ -34,32 +34,21 @@
                 android:visibility="gone"
                 app:tint="#E8EAED" />
 
-            <ImageView
-                android:id="@+id/ivBrandLogo"
-                android:layout_width="0dp"
-                android:layout_height="30dp"
-                android:layout_marginStart="8dp"
-                android:layout_weight="1"
-                android:contentDescription="@string/app_name"
-                android:scaleType="fitStart"
-                android:src="@drawable/ic_arch_player_wordmark"
-                android:visibility="visible" />
-
             <TextView
                 android:id="@+id/tvTopTitle"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="6dp"
+                android:layout_marginStart="8dp"
                 android:layout_weight="1"
                 android:ellipsize="end"
                 android:fontFamily="@font/roboto"
-                android:letterSpacing="0.01"
+                android:letterSpacing="-0.01"
                 android:maxLines="1"
-                android:text="Arch Player"
-                android:textColor="@color/nexa_text_primary"
+                android:text="All Folders"
+                android:textColor="#FFFFFF"
                 android:textSize="22sp"
                 android:textStyle="bold"
-                android:visibility="gone" />
+                android:visibility="visible" />
 
             <ImageView
                 android:id="@+id/btnSearch"

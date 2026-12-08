@@ -432,18 +432,13 @@ class PlaybackLogicUnitTest {
     }
 
     @Test
-    fun hudControlPositionsAndResumeIcon_verifyConfigurationAndAssets() {
+    fun playerControlsCustomizationRemovalAndFixes_verifyCodeAndLayout() {
         val prefsJava = listOf(
             File("src/main/java/com/nexaplay/video/PrefsManager.java"),
             File("app/src/main/java/com/nexaplay/video/PrefsManager.java")
         ).first { it.exists() }.readText()
-        assertTrue(prefsJava.contains("getHudTopToolsOffsetX()"))
-        assertTrue(prefsJava.contains("getHudTopToolsOffsetY()"))
-        assertTrue(prefsJava.contains("getHudFloatToolsOffsetX()"))
-        assertTrue(prefsJava.contains("getHudFloatToolsOffsetY()"))
-        assertTrue(prefsJava.contains("getHudSeekGroupOffsetY()"))
-        assertTrue(prefsJava.contains("getHudBottomDockOffsetY()"))
-        assertTrue(prefsJava.contains("resetHudControlPositions()"))
+        assertFalse(prefsJava.contains("getHudTopToolsOffsetX"))
+        assertFalse(prefsJava.contains("resetHudControlPositions"))
 
         val mainXml = listOf(
             File("src/main/res/layout/activity_main.xml"),
@@ -464,21 +459,34 @@ class PlaybackLogicUnitTest {
             File("src/main/java/com/nexaplay/video/SettingsActivity.java"),
             File("app/src/main/java/com/nexaplay/video/SettingsActivity.java")
         ).first { it.exists() }.readText()
-        assertTrue(settingsJava.contains("Player Controls Position"))
-        assertTrue(settingsJava.contains("Top Icons (Screenshot, Mute, Rotate)"))
-        assertTrue(settingsJava.contains("Floating Tool Bar (6 Icons)"))
-        assertTrue(settingsJava.contains("Progress Bar & Timestamps"))
-        assertTrue(settingsJava.contains("Bottom Control Panel (Play, Next, Seek)"))
-        assertTrue(settingsJava.contains("showHudPositionsSheet(this, prefs, this::buildRows, null, 0)"))
+        assertFalse(settingsJava.contains("Player Controls Position"))
+        assertFalse(settingsJava.contains("showHudPositionsSheet"))
+
+        val overlayJava = listOf(
+            File("src/main/java/com/nexaplay/video/PlayerOverlayHelper.java"),
+            File("app/src/main/java/com/nexaplay/video/PlayerOverlayHelper.java")
+        ).first { it.exists() }.readText()
+        assertFalse(overlayJava.contains("Control\\nPositions"))
+        assertFalse(overlayJava.contains("showCustomizeControlsLayoutSheet"))
 
         val dialogsJava = listOf(
             File("src/main/java/com/nexaplay/video/PlayerDialogsHelper.java"),
             File("app/src/main/java/com/nexaplay/video/PlayerDialogsHelper.java")
         ).first { it.exists() }.readText()
-        assertTrue(dialogsJava.contains("boolean singleGroupOnly = (focusGroupIndex >= 0 && focusGroupIndex <= 3)"))
-        assertTrue(dialogsJava.contains("UiHelper.setupCompactPlayerSheet(bs, livePreview ? 0.24f : 0.42f)"))
-        assertTrue(dialogsJava.contains("final boolean[] committed = {false};"))
-        assertTrue(dialogsJava.contains("cardScroll.setMaxHeightFraction"))
+        assertFalse(dialogsJava.contains("showHudPositionsSheet"))
+        assertFalse(dialogsJava.contains("showCustomizeControlsLayoutSheet"))
+
+        val playerJava = listOf(
+            File("src/main/java/com/nexaplay/video/PlayerActivity.java"),
+            File("app/src/main/java/com/nexaplay/video/PlayerActivity.java")
+        ).first { it.exists() }.readText()
+        assertTrue(playerJava.contains("applyTransparentPlayerSystemBars()"))
+        assertTrue(playerJava.contains("setNavigationBarContrastEnforced(false)"))
+        assertTrue(playerJava.contains("attachViews(mVideoLayout, null, true, true)"))
+        assertTrue(playerJava.contains("findVideoTextureView(mVideoLayout)"))
+        assertTrue(playerJava.contains("!hudControlsShowing || controlsOverlay == null"))
+        assertFalse(playerJava.contains("applyHudOffsets("))
+        assertFalse(playerJava.contains("previewHudControlPositions("))
 
         val fgXml = listOf(
             File("src/main/res/drawable/ic_launcher_fg.xml"),
@@ -673,12 +681,32 @@ class PlaybackLogicUnitTest {
         ).first { it.exists() }.readText()
         assertTrue(launchBg.contains("ic_launcher_splash_art"))
 
+        val nodpiSplash = listOf(
+            File("src/main/res/drawable-nodpi/ic_launcher_splash_art.png"),
+            File("app/src/main/res/drawable-nodpi/ic_launcher_splash_art.png")
+        ).firstOrNull { it.exists() }
+        assertTrue(nodpiSplash != null)
+        val oldMdpiSplashExists = listOf(
+            File("src/main/res/drawable/ic_launcher_splash_art.png"),
+            File("app/src/main/res/drawable/ic_launcher_splash_art.png")
+        ).any { it.exists() }
+        assertFalse(oldMdpiSplashExists)
+
         val mainXml = listOf(
             File("src/main/res/layout/activity_main.xml"),
             File("app/src/main/res/layout/activity_main.xml")
         ).first { it.exists() }.readText()
-        assertTrue(mainXml.contains("android:id=\"@+id/ivBrandLogo\""))
-        assertTrue(mainXml.contains("android:layout_height=\"30dp\""))
+        assertFalse(mainXml.contains("android:id=\"@+id/ivBrandLogo\""))
+        assertTrue(mainXml.contains("android:text=\"All Folders\""))
+
+        val mainJava = listOf(
+            File("src/main/java/com/nexaplay/video/MainActivity.java"),
+            File("app/src/main/java/com/nexaplay/video/MainActivity.java")
+        ).first { it.exists() }.readText()
+        assertTrue(mainJava.contains("headerTitleForCategory()"))
+        assertTrue(mainJava.contains("isShowingFolderList()"))
+        assertTrue(mainJava.contains("currentVideos.addAll(allVideos);"))
+
         assertTrue(mainXml.contains("btnBatchPlayAll"))
         assertTrue(mainXml.contains("btnBatchInfo"))
         assertTrue(mainXml.contains("btnActionSelectAll"))
@@ -704,5 +732,20 @@ class PlaybackLogicUnitTest {
         assertTrue(sortXml.contains("rbOrderFirst"))
         assertTrue(sortXml.contains("rbOrderSecond"))
         assertTrue(sortXml.contains("btnSortDone"))
+        assertFalse(sortXml.contains("#151920"))
+
+        val stylesXml = listOf(
+            File("src/main/res/values/styles.xml"),
+            File("app/src/main/res/values/styles.xml")
+        ).first { it.exists() }.readText()
+        assertTrue(stylesXml.contains("NexaBottomSheetTheme"))
+        assertTrue(stylesXml.contains("enableEdgeToEdge"))
+
+        val uiHelperJava = listOf(
+            File("src/main/java/com/nexaplay/video/UiHelper.java"),
+            File("app/src/main/java/com/nexaplay/video/UiHelper.java")
+        ).first { it.exists() }.readText()
+        assertTrue(uiHelperJava.contains("setBackgroundResource(R.drawable.bg_sheet_dark)"))
+        assertTrue(uiHelperJava.contains("setNavigationBarContrastEnforced(false)"))
     }
 }

@@ -574,13 +574,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         tvFastBadge.setTextColor(0xFF669DF6);
         if (tvAbBadge != null) tvAbBadge.setVisibility(View.GONE);
 
-        WindowInsetsControllerCompat ic = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
-        if (ic != null) {
-            ic.setAppearanceLightStatusBars(false);
-            ic.setAppearanceLightNavigationBars(false);
-        }
-        getWindow().setStatusBarColor(Color.TRANSPARENT);
-        getWindow().setNavigationBarColor(Color.TRANSPARENT);
+        applyTransparentPlayerSystemBars();
 
         View rootView = controlsOverlay.getParent() instanceof View ? (View) controlsOverlay.getParent() : controlsOverlay;
         ViewCompat.setOnApplyWindowInsetsListener(rootView, (v, insets) -> {
@@ -1167,7 +1161,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             mLibVLC = new LibVLC(this, buildLibVlcOptions());
             mMediaPlayer = new MediaPlayer(mLibVLC);
             mMediaPlayer.getVLCVout().addCallback(vlcVoutCallback);
-            mMediaPlayer.attachViews(mVideoLayout, null, true, false);
+            mMediaPlayer.attachViews(mVideoLayout, null, true, true);
             mVideoLayout.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
                 if (activeEngine != ENGINE_VLC) return;
                 int newW = r - l, newH = b - t;
@@ -1529,7 +1523,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             if (mVideoLayout != null) {
                 mVideoLayout.setVisibility(videoDisplayEnabled ? View.VISIBLE : View.INVISIBLE);
                 if (!mMediaPlayer.getVLCVout().areViewsAttached()) {
-                    mMediaPlayer.attachViews(mVideoLayout, null, true, false);
+                    mMediaPlayer.attachViews(mVideoLayout, null, true, true);
                 }
                 if (mVideoLayout.getWidth() > 0 && mVideoLayout.getHeight() > 0) {
                     mMediaPlayer.getVLCVout().setWindowSize(mVideoLayout.getWidth(), mVideoLayout.getHeight());
@@ -2009,11 +2003,11 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
 
     private void updateStartOverPosition(boolean animate) {
         if (btnStartOver == null || btnStartOver.getVisibility() != View.VISIBLE) return;
-        if (controlsOverlay == null || controlsOverlay.getVisibility() != View.VISIBLE) {
+        if (!hudControlsShowing || controlsOverlay == null || controlsOverlay.getVisibility() != View.VISIBLE) {
             cancelStartOverTransYAnim();
-            if (animate) {
+            if (animate && Math.abs(btnStartOver.getTranslationY()) > 0.5f) {
                 startOverTransYAnim = android.animation.ObjectAnimator.ofFloat(btnStartOver, View.TRANSLATION_Y, btnStartOver.getTranslationY(), 0f);
-                startOverTransYAnim.setDuration(180L);
+                startOverTransYAnim.setDuration(130L);
                 startOverTransYAnim.start();
             } else {
                 btnStartOver.setTranslationY(0f);
@@ -2022,7 +2016,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         }
         btnStartOver.post(() -> {
             if (isFinishing() || isDestroyed() || btnStartOver == null || btnStartOver.getVisibility() != View.VISIBLE) return;
-            if (controlsOverlay == null || controlsOverlay.getVisibility() != View.VISIBLE) {
+            if (!hudControlsShowing || controlsOverlay == null || controlsOverlay.getVisibility() != View.VISIBLE) {
                 cancelStartOverTransYAnim();
                 btnStartOver.setTranslationY(0f);
                 return;
@@ -2150,6 +2144,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         handler.removeCallbacks(hideRun);
         hudControlsShowing = false;
         updateSubtitleHudClearanceForState(false, true);
+        updateStartOverPosition(true);
         if (controlsOverlay != null && controlsOverlay.getVisibility() == View.VISIBLE) {
             controlsOverlay.animate().cancel();
             controlsOverlay.animate()
@@ -2161,13 +2156,30 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                                 controlsOverlay.setVisibility(View.GONE);
                                 controlsOverlay.setAlpha(1f);
                                 updateSubtitleHudClearanceForState(false, false);
+                                updateStartOverPosition(false);
                             }
                         }
                     })
                     .start();
         }
-        updateStartOverPosition(false);
         hideSystemUI();
+    }
+
+    private void applyTransparentPlayerSystemBars() {
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION
+                | WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        getWindow().setStatusBarColor(Color.TRANSPARENT);
+        getWindow().setNavigationBarColor(Color.TRANSPARENT);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            getWindow().setNavigationBarContrastEnforced(false);
+            getWindow().setStatusBarContrastEnforced(false);
+        }
+        WindowInsetsControllerCompat ic = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+        if (ic != null) {
+            ic.setAppearanceLightStatusBars(false);
+            ic.setAppearanceLightNavigationBars(false);
+        }
     }
 
     private void hideSystemUI() {
@@ -2186,6 +2198,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     }
 
     private void showSystemBars() {
+        applyTransparentPlayerSystemBars();
         boolean showClock = prefs == null || prefs.isShowPlayerClock();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             WindowInsetsController c = getWindow().getInsetsController();
@@ -2882,7 +2895,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                 mCurrentMedia = null;
             }
             if (!mMediaPlayer.getVLCVout().areViewsAttached() && mVideoLayout != null) {
-                mMediaPlayer.attachViews(mVideoLayout, null, true, false);
+                mMediaPlayer.attachViews(mVideoLayout, null, true, true);
             }
 
             Media media = playPath.startsWith("content://")
@@ -3003,7 +3016,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                 if ((attached && surfacesCreated && lw > 0 && lh > 0 && orientationMatches) || waited >= 220L) {
                     started[0] = true;
                     if (pendingPlayStartRun == this) pendingPlayStartRun = null;
-                    if (!attached && mVideoLayout != null) mMediaPlayer.attachViews(mVideoLayout, null, true, false);
+                    if (!attached && mVideoLayout != null) mMediaPlayer.attachViews(mVideoLayout, null, true, true);
                     if (lw > 0 && lh > 0) mMediaPlayer.getVLCVout().setWindowSize(lw, lh);
                     mMediaPlayer.updateVideoSurfaces();
                     if (!pendingPausedFrameRefresh && !isPausedByUser) {
@@ -3982,38 +3995,6 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             btnUnlock.setScaleY(s);
         }
 
-        if (prefs != null) {
-            applyHudOffsets(
-                    prefs.getHudTopToolsOffsetX(),
-                    prefs.getHudTopToolsOffsetY(),
-                    prefs.getHudFloatToolsOffsetX(),
-                    prefs.getHudFloatToolsOffsetY(),
-                    prefs.getHudSeekGroupOffsetY(),
-                    prefs.getHudBottomDockOffsetY());
-        } else {
-            updateStartOverPosition(false);
-            updateSubtitleHudClearance(false);
-        }
-    }
-
-    private void applyHudOffsets(int topX, int topY, int floatX, int floatY, int seekY, int dockY) {
-        if (topRightIconsLand != null) {
-            topRightIconsLand.setTranslationX(UiHelper.dp(this, topX));
-            topRightIconsLand.setTranslationY(UiHelper.dp(this, topY));
-        }
-        if (topRightIconsPort != null) {
-            topRightIconsPort.setTranslationX(UiHelper.dp(this, topX));
-            topRightIconsPort.setTranslationY(UiHelper.dp(this, -2 + topY));
-        }
-        if (floatingActionsRow != null) {
-            floatingActionsRow.setTranslationX(UiHelper.dp(this, floatX));
-            floatingActionsRow.setTranslationY(UiHelper.dp(this, 16 + floatY));
-        }
-        float seekTransY = UiHelper.dp(this, 4 + seekY);
-        if (seekBarRow != null) seekBarRow.setTranslationY(seekTransY);
-        if (timeRow != null) timeRow.setTranslationY(seekTransY);
-        if (bottomDockCard != null) bottomDockCard.setTranslationY(UiHelper.dp(this, -4 + dockY));
-
         updateStartOverPosition(false);
         updateSubtitleHudClearance(false);
     }
@@ -4613,6 +4594,10 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     private void applyVideoTransformForPip(boolean inPip) {
         View target = activeEngine == ENGINE_EXO ? exoTextureView : mVideoLayout;
         if (target == null) return;
+        if (target.getWidth() > 0 && target.getHeight() > 0) {
+            target.setPivotX(target.getWidth() * 0.5f);
+            target.setPivotY(target.getHeight() * 0.5f);
+        }
         target.setRotation(videoRotationDeg);
         float fitFactor = 1.0f;
         int w = videoStageContainer != null && videoStageContainer.getWidth() > 0 ? videoStageContainer.getWidth() : target.getWidth();
@@ -4630,6 +4615,21 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         }
         target.setScaleX((isMirrored && !inPip ? -1f : 1f) * fitFactor * effectiveZoom);
         target.setScaleY(fitFactor * effectiveZoom);
+    }
+
+    private TextureView findVideoTextureView(View v) {
+        if (v instanceof TextureView) {
+            TextureView tv = (TextureView) v;
+            if (tv.getWidth() > 0 && tv.isAvailable()) return tv;
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) v;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                TextureView t = findVideoTextureView(vg.getChildAt(i));
+                if (t != null) return t;
+            }
+        }
+        return null;
     }
 
     private SurfaceView findVideoSurfaceView(View v) {
@@ -4673,6 +4673,14 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         try {
             if (activeEngine == ENGINE_EXO && exoTextureView != null && exoTextureView.isAvailable()) {
                 Bitmap bmp = exoTextureView.getBitmap();
+                if (bmp != null) {
+                    saveScreenshotBitmap(bmp);
+                    return;
+                }
+            }
+            TextureView vlcTv = findVideoTextureView(mVideoLayout);
+            if (vlcTv != null && vlcTv.isAvailable()) {
+                Bitmap bmp = vlcTv.getBitmap();
                 if (bmp != null) {
                     saveScreenshotBitmap(bmp);
                     return;
@@ -5227,23 +5235,6 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         if (subtitleOverlay != null) subtitleOverlay.applyAppearance();
     }
 
-    @Override public void onControlsLayoutChanged() { applyControlCustomizations(); }
-
-    @Override public void previewHudControlPositions(int topX, int topY, int floatX, int floatY, int seekY, int dockY) {
-        applyHudOffsets(topX, topY, floatX, floatY, seekY, dockY);
-    }
-
-    @Override public void onControlsPreviewStarted() {
-        if (isFinishing() || isDestroyed() || controlsOverlay == null) return;
-        handler.removeCallbacks(hideRun);
-        hudControlsShowing = true;
-        controlsOverlay.animate().cancel();
-        controlsOverlay.setAlpha(1f);
-        controlsOverlay.setVisibility(View.VISIBLE);
-        applyControlCustomizations();
-        updateSubtitleHudClearanceForState(true, false);
-    }
-
     @Override public void onVideoFilterChanged() {
         rebuildActiveEngineAndResume("Picture Filters Updated");
     }
@@ -5785,7 +5776,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         NexaPlaybackEngineHolder.get().attachedCallbacks = holderCallbacks;
         if (activeEngine == ENGINE_VLC && mMediaPlayer != null && mVideoLayout != null) {
             if (!mMediaPlayer.getVLCVout().areViewsAttached()) {
-                mMediaPlayer.attachViews(mVideoLayout, null, true, false);
+                mMediaPlayer.attachViews(mVideoLayout, null, true, true);
                 if (mVideoLayout.getWidth() > 0 && mVideoLayout.getHeight() > 0) {
                     mMediaPlayer.getVLCVout().setWindowSize(mVideoLayout.getWidth(), mVideoLayout.getHeight());
                 }

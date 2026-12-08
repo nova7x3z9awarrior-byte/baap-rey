@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.os.Build;
 import android.util.TypedValue;
 import android.view.ContextThemeWrapper;
 import android.view.Gravity;
@@ -18,6 +19,10 @@ import android.widget.PopupMenu;
 import android.widget.TextView;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 
@@ -110,10 +115,7 @@ final class UiHelper {
         bs.setCancelable(cancelOnOutsideTouch);
         bs.setCanceledOnTouchOutside(cancelOnOutsideTouch);
         bs.setOnShowListener(dialog -> {
-            Window w = bs.getWindow();
-            if (w != null && compactPlayer) {
-                w.setDimAmount(0.42f);
-            }
+            configureSheetWindow(bs, compactPlayer, compactPlayer ? 0.42f : -1f);
             View sheet = bs.findViewById(com.google.android.material.R.id.design_bottom_sheet);
             if (sheet != null) {
                 applySheetPresentation(sheet, compactPlayer);
@@ -134,11 +136,9 @@ final class UiHelper {
     private static void configureSheet(BottomSheetDialog bs, boolean compactPlayer, float dimAmount) {
         bs.setCancelable(true);
         bs.setCanceledOnTouchOutside(true);
+        configureSheetWindow(bs, compactPlayer, dimAmount);
         bs.setOnShowListener(dialog -> {
-            Window w = bs.getWindow();
-            if (w != null && dimAmount >= 0f) {
-                w.setDimAmount(dimAmount);
-            }
+            configureSheetWindow(bs, compactPlayer, dimAmount);
             View sheet = bs.findViewById(com.google.android.material.R.id.design_bottom_sheet);
             if (sheet != null) {
                 applySheetPresentation(sheet, compactPlayer);
@@ -158,8 +158,37 @@ final class UiHelper {
         } catch (Exception ignored) {}
     }
 
+    private static void configureSheetWindow(BottomSheetDialog bs, boolean compactPlayer, float dimAmount) {
+        Window w = bs.getWindow();
+        if (w == null) return;
+        if (dimAmount >= 0f) {
+            w.setDimAmount(dimAmount);
+        }
+        if (!compactPlayer) {
+            WindowCompat.setDecorFitsSystemWindows(w, false);
+            w.setNavigationBarColor(Color.TRANSPARENT);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                w.setNavigationBarContrastEnforced(false);
+            }
+            WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(w, w.getDecorView());
+            if (controller != null) {
+                controller.setAppearanceLightNavigationBars(false);
+            }
+            View container = bs.findViewById(com.google.android.material.R.id.container);
+            if (container != null) container.setFitsSystemWindows(false);
+            View coordinator = bs.findViewById(com.google.android.material.R.id.coordinator);
+            if (coordinator != null) coordinator.setFitsSystemWindows(false);
+        }
+    }
+
     private static void applySheetPresentation(View sheet, boolean compactPlayer) {
-        sheet.setBackgroundColor(Color.TRANSPARENT);
+        if (compactPlayer) {
+            sheet.setBackgroundColor(Color.TRANSPARENT);
+            sheet.setClipToOutline(false);
+        } else {
+            sheet.setBackgroundResource(R.drawable.bg_sheet_dark);
+            sheet.setClipToOutline(true);
+        }
         Context ctx = sheet.getContext();
         int screenW = ctx.getResources().getDisplayMetrics().widthPixels;
         int screenH = ctx.getResources().getDisplayMetrics().heightPixels;
@@ -189,12 +218,12 @@ final class UiHelper {
             sheet.setLayoutParams(rawLp);
         }
 
-        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(sheet, (v, insets) -> {
-            int navBottom = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars()).bottom;
+        ViewCompat.setOnApplyWindowInsetsListener(sheet, (v, insets) -> {
+            int navBottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom;
             v.setPadding(v.getPaddingLeft(), v.getPaddingTop(), v.getPaddingRight(), navBottom);
             return insets;
         });
-        androidx.core.view.ViewCompat.requestApplyInsets(sheet);
+        ViewCompat.requestApplyInsets(sheet);
 
         try {
             BottomSheetBehavior<View> behavior = BottomSheetBehavior.from(sheet);

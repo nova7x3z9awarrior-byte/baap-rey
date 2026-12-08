@@ -231,21 +231,6 @@ public class SettingsActivity extends AppCompatActivity {
         addS(R.drawable.ic_speed, "Long-press fast speed enabled", "Hold video to speed up temporarily", prefs.isGestureLongPress(), v -> prefs.raw().edit().putBoolean("g_long", v).apply());
         addS(R.drawable.ic_vault, "Start player with Kid Lock", "Lock controls automatically on playback start", prefs.isKidLockDefault(), v -> prefs.raw().edit().putBoolean("kid_lock_def", v).apply());
 
-        addH("Player Controls Position");
-        addA(R.drawable.ic_sliders, "Top Icons (Screenshot, Mute, Rotate)", formatPairPos(prefs.getHudTopToolsOffsetX(), prefs.getHudTopToolsOffsetY()), () ->
-                PlayerDialogsHelper.showHudPositionsSheet(this, prefs, this::buildRows, null, 0));
-        addA(R.drawable.ic_customize, "Floating Tool Bar (6 Icons)", formatPairPos(prefs.getHudFloatToolsOffsetX(), prefs.getHudFloatToolsOffsetY()), () ->
-                PlayerDialogsHelper.showHudPositionsSheet(this, prefs, this::buildRows, null, 1));
-        addA(R.drawable.ic_sliders, "Progress Bar & Timestamps", formatVertPos(prefs.getHudSeekGroupOffsetY()), () ->
-                PlayerDialogsHelper.showHudPositionsSheet(this, prefs, this::buildRows, null, 2));
-        addA(R.drawable.ic_play_settings, "Bottom Control Panel (Play, Next, Seek)", formatVertPos(prefs.getHudBottomDockOffsetY()), () ->
-                PlayerDialogsHelper.showHudPositionsSheet(this, prefs, this::buildRows, null, 3));
-        addA(R.drawable.ic_refresh, "Reset All Control Positions", "Restore top, floating, seek bar & bottom panel positions", () -> {
-            prefs.resetHudControlPositions();
-            buildRows();
-            Toast.makeText(this, "Player control positions reset", Toast.LENGTH_SHORT).show();
-        });
-
         addH("Library, Folders & Privacy");
         addC(R.drawable.ic_folder_outline, "Short clip threshold", new String[]{"Under 30s", "Under 60s (Default)", "Under 120s"}, idx(new int[]{30, 60, 120}, prefs.getShortClipMaxSec()), i -> prefs.raw().edit().putInt("short_clip_sec", new int[]{30, 60, 120}[i]).apply());
         addC(R.drawable.ic_folder_outline, "Long clip threshold", new String[]{"Over 10 min", "Over 20 min (Default)", "Over 45 min"}, idx(new int[]{10, 20, 45}, prefs.getLongClipMinMin()), i -> prefs.raw().edit().putInt("long_clip_min", new int[]{10, 20, 45}[i]).apply());
@@ -312,15 +297,6 @@ public class SettingsActivity extends AppCompatActivity {
         } catch (Exception ignored) {}
         String seg = treeUri.getLastPathSegment();
         return seg != null && !seg.isEmpty() ? seg : "SAF Folder";
-    }
-
-    private String formatPairPos(int xDp, int yDp) {
-        return "Horizontal: " + PlayerDialogsHelper.formatHudAxisValue(xDp, true)
-                + " • Vertical: " + PlayerDialogsHelper.formatHudAxisValue(yDp, false);
-    }
-
-    private String formatVertPos(int yDp) {
-        return "Vertical: " + PlayerDialogsHelper.formatHudAxisValue(yDp, false);
     }
 
     private int idx(int[] a, int v) { for (int i = 0; i < a.length; i++) if (a[i] == v) return i; return 0; }

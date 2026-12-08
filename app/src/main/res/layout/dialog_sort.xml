@@ -76,7 +76,7 @@
         android:layout_height="1dp"
         android:layout_marginHorizontal="20dp"
         android:layout_marginVertical="8dp"
-        android:background="#262E3D" />
+        android:background="#2E3138" />
 
     <RadioGroup
         android:id="@+id/rgSortOrder"
@@ -109,12 +109,11 @@
     <View
         android:layout_width="match_parent"
         android:layout_height="1dp"
-        android:background="#242B38" />
+        android:background="#2E3138" />
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="#151920"
         android:gravity="end"
         android:paddingHorizontal="20dp"
         android:paddingTop="12dp"

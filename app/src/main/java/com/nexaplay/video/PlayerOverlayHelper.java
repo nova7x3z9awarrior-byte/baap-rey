@@ -699,15 +699,6 @@ final class PlayerOverlayHelper {
             PlayerDialogsHelper.showDiagnosticsDialog(act, host);
         });
 
-        addToolCell(act, grid, R.drawable.ic_sliders, "Control\nPositions",
-                prefs.getHudTopToolsOffsetX() != 0 || prefs.getHudTopToolsOffsetY() != 0
-                        || prefs.getHudFloatToolsOffsetX() != 0 || prefs.getHudFloatToolsOffsetY() != 0
-                        || prefs.getHudSeekGroupOffsetY() != 0 || prefs.getHudBottomDockOffsetY() != 0,
-                v -> {
-                    bs.dismiss();
-                    PlayerDialogsHelper.showCustomizeControlsLayoutSheet(act, host);
-                });
-
         addToolCell(act, grid, R.drawable.ic_settings, "Settings", false, v -> {
             bs.dismiss();
             act.startActivity(new Intent(act, SettingsActivity.class));

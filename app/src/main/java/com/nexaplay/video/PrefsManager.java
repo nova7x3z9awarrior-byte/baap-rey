@@ -231,41 +231,6 @@ public class PrefsManager {
     public String getQuickToolsConfig() { return p.getString("quick_tools_cfg_v3", ""); }
     public void setQuickToolsConfig(String cfg) { p.edit().putString("quick_tools_cfg_v3", cfg == null ? "" : cfg).apply(); }
 
-    // --- Player HUD Control Positions (dp offsets) ---
-    public static final int HUD_OFFSET_MIN_DP = -120;
-    public static final int HUD_OFFSET_MAX_DP = 120;
-
-    private int clampHudDp(int dp) {
-        return Math.max(HUD_OFFSET_MIN_DP, Math.min(HUD_OFFSET_MAX_DP, dp));
-    }
-
-    public int getHudTopToolsOffsetX() { return clampHudDp(p.getInt("hud_top_tools_x", 0)); }
-    public void setHudTopToolsOffsetX(int dp) { p.edit().putInt("hud_top_tools_x", clampHudDp(dp)).apply(); }
-    public int getHudTopToolsOffsetY() { return clampHudDp(p.getInt("hud_top_tools_y", 0)); }
-    public void setHudTopToolsOffsetY(int dp) { p.edit().putInt("hud_top_tools_y", clampHudDp(dp)).apply(); }
-
-    public int getHudFloatToolsOffsetX() { return clampHudDp(p.getInt("hud_float_tools_x", 0)); }
-    public void setHudFloatToolsOffsetX(int dp) { p.edit().putInt("hud_float_tools_x", clampHudDp(dp)).apply(); }
-    public int getHudFloatToolsOffsetY() { return clampHudDp(p.getInt("hud_float_tools_y", 0)); }
-    public void setHudFloatToolsOffsetY(int dp) { p.edit().putInt("hud_float_tools_y", clampHudDp(dp)).apply(); }
-
-    public int getHudSeekGroupOffsetY() { return clampHudDp(p.getInt("hud_seek_group_y", 0)); }
-    public void setHudSeekGroupOffsetY(int dp) { p.edit().putInt("hud_seek_group_y", clampHudDp(dp)).apply(); }
-
-    public int getHudBottomDockOffsetY() { return clampHudDp(p.getInt("hud_bottom_dock_y", 0)); }
-    public void setHudBottomDockOffsetY(int dp) { p.edit().putInt("hud_bottom_dock_y", clampHudDp(dp)).apply(); }
-
-    public void resetHudControlPositions() {
-        p.edit()
-                .remove("hud_top_tools_x")
-                .remove("hud_top_tools_y")
-                .remove("hud_float_tools_x")
-                .remove("hud_float_tools_y")
-                .remove("hud_seek_group_y")
-                .remove("hud_bottom_dock_y")
-                .apply();
-    }
-
     // --- Unified Player UI Scale ---
     public float getPlayerUiScale() {
         return Math.max(0.75f, Math.min(1.35f, p.getFloat("player_ui_scale_v1", 1.0f)));
@@ -283,7 +248,6 @@ public class PrefsManager {
     }
     public void resetAllControlTransforms() {
         p.edit().remove("player_ui_scale_v1").apply();
-        resetHudControlPositions();
     }
 
     // --- Video Adjustments & Deinterlace & Per-File Overrides ---

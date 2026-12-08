@@ -21,6 +21,7 @@
         <item name="popupMenuStyle">@style/NexaPopupMenu</item>
         <item name="alertDialogTheme">@style/NexaDialogTheme</item>
         <item name="android:alertDialogTheme">@style/NexaDialogTheme</item>
+        <item name="bottomSheetDialogTheme">@style/NexaBottomSheetTheme</item>
     </style>
 
     <style name="SplashTheme" parent="AppTheme">
@@ -40,6 +41,7 @@
         <item name="android:windowBackground">#000000</item>
         <item name="android:windowFullscreen">true</item>
         <item name="android:windowAnimationStyle">@style/PlayerWindowAnimation</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:fontFamily">@font/roboto</item>
@@ -93,5 +95,11 @@
         <item name="android:popupBackground">@drawable/bg_popup_dark</item>
         <item name="android:popupMenuStyle">@style/NexaPopupMenu</item>
         <item name="popupMenuStyle">@style/NexaPopupMenu</item>
+    </style>
+
+    <style name="NexaBottomSheetTheme" parent="Theme.MaterialComponents.BottomSheetDialog">
+        <item name="enableEdgeToEdge">true</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
     </style>
 </resources>
